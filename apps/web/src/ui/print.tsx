@@ -27,7 +27,8 @@ export function PrintPage({ id }: { id: string }) {
           {signed.map((h) => (
             <div key={h.id} className="sign-box break-inside-avoid">
               <span className="font-medium">{h.nodeName ?? 'Người lập phiếu'}</span><span className="text-sm text-muted">{fullTime(h.at)}</span>
-              <span className="sign-mark">{h.button ?? (h.type === 'submitted' ? 'Gửi phiếu' : 'Gửi lại')}</span><span>{person(h.userId)}</span>{h.reason && <span className="text-sm">{h.reason}</span>}
+              {h.signatureId && <img src={`/api/workflow/tickets/${id}/signatures/${h.signatureId}`} alt={`Chữ ký của ${person(h.userId)}`} className="sign-image" />}
+              <span className="sign-mark">{h.button ?? (h.type === 'submitted' ? 'Gửi phiếu' : 'Gửi lại')}</span><span>{person(h.userId)}{typeof h.details?.onBehalfOf === 'string' && ` (thay ${person(h.details.onBehalfOf)})`}</span>{h.reason && <span className="text-sm">{h.reason}</span>}
             </div>
           ))}
         </div>

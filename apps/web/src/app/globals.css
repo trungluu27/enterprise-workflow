@@ -58,6 +58,9 @@
   .sign-box > .sign-mark { grid-area: 1 / 2; margin: 0; text-align: right; }
 }
 
+.sign-image { height: 64px; max-width: 100%; object-fit: contain; object-position: left; margin: 6px 0; mix-blend-mode: multiply; }
+@media (max-width: 640px) { .sign-box > .sign-image { grid-column: 1 / -1; grid-row: 3; } }
+
 /* Sơ đồ */
 .react-flow { --xy-background-color: #f4f7fb; font-family: inherit; }
 .react-flow__handle { z-index: 2; width: 12px !important; height: 12px !important; background: var(--color-paper) !important; border: 2px solid var(--color-pen) !important; }

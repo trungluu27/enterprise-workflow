@@ -41,7 +41,10 @@ const accountant = await join('ketoan', 'Phạm Hà Toán', { departmentId: fina
 const staff = await join('nhanvien', 'Nguyễn An Viên', { departmentId: sales, managerId: manager.id });
 await boss.call(`/identity/departments/${sales}`, { headId: manager.id }, 'PATCH');
 await boss.call(`/identity/departments/${finance}`, { headId: accountant.id }, 'PATCH');
+// Mọi ngày đều là ngày làm việc, để xem thử cuối tuần vẫn có báo cáo.
+await boss.call('/identity/company/calendar', { days: [1, 2, 3, 4, 5, 6, 7], start: '08:00', end: '17:00', breakStart: '12:00', breakEnd: '13:00', holidays: [] }, 'PUT');
 await new Promise((ok) => setTimeout(ok, 2000));
+await boss.call(`/workflow/work-reports/settings/${sales}`, { enabled: true, frequency: 'day', dueTime: '23:30', dueWeekday: 5 }, 'PUT');
 
 const { buildTemplate, templateCatalog } = await import('../packages/engine/src/index.ts');
 const people = { director: bossId, accountant: accountant.id, buyer: accountant.id, hr: accountant.id };

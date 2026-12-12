@@ -117,6 +117,8 @@ export interface Slot {
   userId: string;
   status: 'open' | 'done' | 'closed';
   snapshot?: Data;
+  /** Người làm thay theo ủy quyền. */
+  by?: string;
 }
 export interface Completion {
   buttonId: string;
@@ -138,7 +140,8 @@ export interface TicketState {
 }
 
 export type Action =
-  | { type: 'button'; userId: string; buttonId: string; data?: Data; reason?: string }
+  /** by: người thực sự bấm khi làm thay cho userId. */
+  | { type: 'button'; userId: string; by?: string; buttonId: string; data?: Data; reason?: string }
   | { type: 'resubmit'; userId: string; data?: Data }
   | { type: 'withdraw'; userId: string }
   | { type: 'cancel'; userId: string; reason: string }

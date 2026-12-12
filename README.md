@@ -81,4 +81,4 @@ $C up -d
 
 ## Chưa có trong bản này
 
-Email, Zalo, ký số, ủy quyền khi vắng, việc lặp, các nhánh chạy song song độc lập, ứng dụng di động riêng. Email đăng ký chưa được xác minh.
+Email, Zalo, chữ ký số (mới có ảnh chữ ký trên bản in), API cho ứng dụng khác, việc lặp, các nhánh chạy song song độc lập, ứng dụng di động riêng. Email đăng ký chưa được xác minh.

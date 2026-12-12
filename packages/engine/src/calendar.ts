@@ -56,6 +56,24 @@ function addMinutes(cal: Calendar, from: Date, amount: number): Date {
 
 export const addWorkingTime = (cal: Calendar, from: Date, d: Duration) => addMinutes(cal, from, toMinutes(cal, d));
 
+export const isWorkingDay = (cal: Calendar, date: string) => cal.days.includes(new Date(`${date}T00:00:00Z`).getUTCDay() || 7) && !cal.holidays.includes(date);
+
+/** Ngày (YYYY-MM-DD) theo giờ Việt Nam và thời điểm của một giờ trong ngày đó. */
+export const vnDate = (at: Date) => new Date(at.getTime() + OFFSET * MIN).toISOString().slice(0, 10);
+export const vnTime = (date: string, time = '00:00') => new Date(`${date}T${time}:00+07:00`);
+export const shiftDate = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY * MIN).toISOString().slice(0, 10);
+
+/** Số phút làm việc giữa hai thời điểm. */
+export function workingMinutes(cal: Calendar, from: Date, to: Date): number {
+  const [a, b] = [from, to].map((d) => d.getTime() / MIN + OFFSET) as [number, number];
+  let total = 0;
+  for (let day = Math.floor(a / DAY); day * DAY < b; day++) {
+    if (!isWorkingDay(cal, new Date(day * DAY * MIN).toISOString().slice(0, 10))) continue;
+    for (const [s, e] of shifts(cal)) total += Math.max(0, Math.min(b, day * DAY + e) - Math.max(a, day * DAY + s));
+  }
+  return Math.round(total);
+}
+
 /** Mốc nhắc khi còn 25% thời hạn, mốc hết hạn, mốc báo người phụ trách (quá hạn thêm 1 ngày làm việc). */
 export function reminderTimes(cal: Calendar, openedAt: Date, due: Duration) {
   const total = toMinutes(cal, due);

@@ -241,7 +241,16 @@ export function act(def: Definition, state: TicketState, action: Action, ctx: Co
       const slot = mine();
       const button = isStep(n) ? n.buttons.find((b) => b.id === action.buttonId) : undefined;
       if (!isStep(n) || !button) throw new EngineError('NOT_ALLOWED', 'Nút này không có ở bước hiện tại.');
-      const entry = { userId: action.userId, nodeId: n.id, nodeName: n.name, button: button.label };
+      if (action.by) {
+        if (n.type === 'approve' && action.by === ctx.creatorId) throw new EngineError('NOT_ALLOWED', 'Người tạo không thể duyệt thay cho phiếu của mình.');
+        if (s.slots.some((x) => x.userId === action.by || (x.by === action.by && x.status === 'done'))) {
+          throw new EngineError('NOT_ALLOWED', 'Bạn đã có phần trong bước này nên không làm thay người khác được.');
+        }
+      }
+      const entry = {
+        userId: action.by ?? action.userId, nodeId: n.id, nodeName: n.name, button: button.label,
+        ...(action.by ? { details: { onBehalfOf: action.userId } } : {}),
+      };
 
       if (button.kind === 'reject') {
         const reason = needReason(action.reason);
@@ -267,7 +276,7 @@ export function act(def: Definition, state: TicketState, action: Action, ctx: Co
       s.data = checkData(def, n.id, s.data, action.data ?? {}, ctx.org, { complete: true });
       const reason = action.reason?.trim().slice(0, 2000) || undefined;
       turn.history.push({ type: 'acted', ...entry, reason });
-      Object.assign(slot, { status: 'done', snapshot: turn.snapshot(n.id) });
+      Object.assign(slot, { status: 'done', snapshot: turn.snapshot(n.id), ...(action.by ? { by: action.by } : {}) });
       if (n.mode === 'all' && s.slots.some((x) => x.status === 'open')) return turn.result;
       s.completions[n.id] = {
         buttonId: button.id,

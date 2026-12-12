@@ -53,12 +53,15 @@ export interface IdentityEvents {
 // Sự kiện từ service Quy trình sang Tác vụ nền.
 export type NotificationType =
   | 'task_assigned' | 'returned' | 'reassigned' | 'due_soon' | 'overdue' | 'escalated' | 'reopened_often'
-  | 'completed' | 'rejected' | 'cancelled' | 'mentioned' | 'commented';
+  | 'completed' | 'rejected' | 'cancelled' | 'mentioned' | 'commented'
+  | 'report_due' | 'report_missed' | 'report_missing';
 export interface NotifyPayload {
   type: NotificationType;
   userIds: string[];
-  ticketId: string;
-  ticketCode: string;
+  /** null khi thông báo không gắn với phiếu; khi đó dùng link. */
+  ticketId: string | null;
+  ticketCode: string | null;
+  link?: string;
   title: string;
   body: string;
 }

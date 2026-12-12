@@ -6,6 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import type { Company, Department, Member } from '@/lib/types';
+import { DelegationSection, SignatureSection } from './signing';
 import { Button, Check, CopyLink, cx, Dialog, Empty, ErrorNote, Loading, PageHead, SelectInput, Tag, TextInput, useToast } from './kit';
 
 type Tab = 'people' | 'departments' | 'calendar';
@@ -227,6 +228,8 @@ export function AccountPage() {
         <TextInput name="name" label="Họ tên" required defaultValue={me.name} maxLength={100} />
         <Button type="submit" tone="primary" busy={save.isPending}>Lưu họ tên</Button>
       </form>
+      <SignatureSection />
+      <DelegationSection />
       <form className="sheet space-y-4 p-5" onSubmit={(e) => { e.preventDefault(); const form = e.currentTarget; pass.mutate(Object.fromEntries(new FormData(form)), { onSuccess: () => form.reset() }); }}>
         <h2>Đổi mật khẩu</h2>
         <ErrorNote error={pass.error} />

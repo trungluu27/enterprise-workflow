@@ -4,6 +4,7 @@ import { workflowModule } from './app';
 import { cleanup, scanDeadlines } from './deadlines';
 import { handleIdentityEvent, sweepLocked } from './handover';
 import { createStorage } from './storage';
+import { scanReports } from './work-reports';
 
 const db = new Db(process.env.WORKFLOW_DATABASE_URL!, 20);
 const storage = createStorage();
@@ -24,7 +25,7 @@ const every = (ms: number, name: string, fn: () => Promise<unknown>) => {
     busy = false;
   }, ms);
 };
-const timers = [every(30_000, 'nhắc hạn', () => scanDeadlines(db)), every(300_000, 'bàn giao', () => sweepLocked(db)), every(3600_000, 'dọn dẹp', () => cleanup(db, storage))];
+const timers = [every(30_000, 'nhắc hạn', () => scanDeadlines(db)), every(30_000, 'báo cáo', () => scanReports(db)), every(300_000, 'bàn giao', () => sweepLocked(db)), every(3600_000, 'dọn dẹp', () => cleanup(db, storage))];
 console.log('[workflow] sẵn sàng');
 
 for (const s of ['SIGINT', 'SIGTERM'] as const) {

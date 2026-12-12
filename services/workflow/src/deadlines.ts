@@ -1,6 +1,6 @@
 import type { NotificationType } from '@ew/contracts';
 import type { Db } from '@ew/platform';
-import { notify } from './org';
+import { notify, withDelegates } from './org';
 import type { Storage } from './storage';
 
 /** Gửi các mốc nhắc tới hạn. Dòng đang được tiến trình khác xử lý thì bỏ qua, nên mỗi mốc chỉ gửi một lần. */
@@ -17,8 +17,8 @@ export async function scanDeadlines(db: Db): Promise<number> {
       const send = (type: NotificationType, userIds: string[], body: string) =>
         notify(c, k.tenant_id, { type, userIds, ticketId: k.ticket_id, ticketCode: k.code, title: k.title, body });
       if (k.is_due) {
-        if (!k.overdue_at) await send('overdue', [k.user_id], `Đã quá hạn: ${k.name}`);
-      } else if (!k.reminded_at) await send('due_soon', [k.user_id], `Sắp hết hạn: ${k.name}`);
+        if (!k.overdue_at) await send('overdue', await withDelegates(c, [k.user_id]), `Đã quá hạn: ${k.name}`);
+      } else if (!k.reminded_at) await send('due_soon', await withDelegates(c, [k.user_id]), `Sắp hết hạn: ${k.name}`);
       if (k.is_late) await send('escalated', [k.owner_id], `Bước "${k.name}" đã quá hạn hơn một ngày làm việc`);
       await c.query(
         `UPDATE tasks SET reminded_at = coalesce(reminded_at, now()), overdue_at = CASE WHEN $2 THEN coalesce(overdue_at, now()) END,

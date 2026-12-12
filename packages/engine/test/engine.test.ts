@@ -194,6 +194,26 @@ describe('tìm người xử lý', () => {
   });
 });
 
+describe('làm thay theo ủy quyền', () => {
+  const tiep = 'quan_ly_tiep';
+  it('ghi người làm thật và người được làm thay', () => {
+    const r = new Run(payment(), paymentData(1)).do({ type: 'button', userId: 'quanly', by: 'ketoan2', buttonId: tiep });
+    expect(r.at).toBe('Kế toán kiểm tra');
+    expect(r.last.history.find((h) => h.type === 'acted')).toMatchObject({ userId: 'ketoan2', details: { onBehalfOf: 'quanly' } });
+  });
+  it('người tạo không duyệt thay cho phiếu của mình', () => {
+    expect(code(() => new Run(payment(), paymentData(1)).do({ type: 'button', userId: 'quanly', by: 'nhanvien', buttonId: tiep }))).toBe('NOT_ALLOWED');
+  });
+  it('một người không thành hai chữ ký trong bước Tất cả', () => {
+    const def = payment();
+    Object.assign(step(def, 'Quản lý duyệt'), { mode: 'all', assignee: { kind: 'users', userIds: ['quanly', 'ketoan', 'admin2'] } });
+    const press = (r: Run, userId: string, by?: string) => r.do({ type: 'button', userId, by, buttonId: tiep });
+    const r = press(new Run(def, paymentData(1)), 'quanly', 'ketoan2');
+    expect(code(() => press(r, 'ketoan', 'ketoan2'))).toBe('NOT_ALLOWED');
+    expect(code(() => press(r, 'admin2', 'ketoan'))).toBe('NOT_ALLOWED');
+  });
+});
+
 describe('thu hồi, hủy, đổi người', () => {
   it('thu hồi được khi chưa ai làm, không được khi đã có bước xong', () => {
     expect(new Run(payment(), paymentData(1)).do({ type: 'withdraw', userId: 'nhanvien' }).state.status).toBe('cancelled');

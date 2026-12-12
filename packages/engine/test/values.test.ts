@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWorkingTime, checkData, defaultCalendar, EngineError, formatMoney, parseMoney, parseNumber, reminderTimes, renderTitle, tableSum } from '../src/index';
+import { addWorkingTime, checkData, defaultCalendar, EngineError, formatMoney, parseMoney, parseNumber, reminderTimes, renderTitle, tableSum, workingMinutes } from '../src/index';
 import { org, payment, paymentData } from './fixtures';
 
 const vn = (s: string) => new Date(`${s}:00+07:00`);
@@ -29,6 +29,16 @@ describe('giờ làm việc', () => {
     const t = reminderTimes(defaultCalendar, vn('2026-12-14T08:00'), { amount: 1, unit: 'day' });
     expect(t).toEqual({ remindAt: vn('2026-12-14T15:00'), dueAt: vn('2026-12-14T17:00'), escalateAt: vn('2026-12-15T17:00') });
   });
+});
+
+describe('số phút làm việc giữa hai mốc', () => {
+  it.each([
+    ['2026-12-14T09:00', '2026-12-14T11:30', 150],
+    ['2026-12-14T11:00', '2026-12-14T14:00', 120],
+    ['2026-12-11T16:00', '2026-12-14T09:00', 120],
+    ['2026-12-12T09:00', '2026-12-13T18:00', 0],
+    ['2026-12-14T09:00', '2026-12-14T09:00', 0],
+  ])('%s → %s = %d', (a, b, n) => expect(workingMinutes(defaultCalendar, vn(a), vn(b))).toBe(n));
 });
 
 describe('tiền', () => {

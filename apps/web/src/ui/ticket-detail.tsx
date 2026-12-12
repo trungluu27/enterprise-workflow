@@ -166,6 +166,7 @@ function SentTicket({ t }: { t: TicketDetail }) {
       </PageHead>
 
       {task && <ReturnNote t={t} />}
+      {task?.onBehalfOf && <p className="mb-4 rounded-md bg-wait-soft px-3 py-2 text-wait">Bạn đang xử lý thay {name(task.onBehalfOf)} theo ủy quyền. Lịch sử sẽ ghi tên cả hai.</p>}
       <SignStrip t={t} />
 
       <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
@@ -243,7 +244,7 @@ function SignStrip({ t }: { t: TicketDetail }) {
             <span className="font-medium">{h.nodeName ?? 'Người lập phiếu'}</span>
             <span className="text-sm text-muted">{shortTime(h.at)}</span>
             <span className="sign-mark" data-tone={tone(h)}>{label(h)}</span>
-            <span className="break-words">{name(h.userId)}</span>
+            <span className="break-words">{name(h.userId)}{typeof h.details?.onBehalfOf === 'string' && ` (thay ${name(h.details.onBehalfOf)})`}</span>
           </li>
         ))}
         {t.tasks.map((k) => (
@@ -322,7 +323,7 @@ function Comments({ t }: { t: TicketDetail }) {
 
 export function describe(h: HistoryItem, name: (id: string | null | undefined) => string, t: TicketDetail): string {
   const d = h.details ?? {};
-  const who = name(h.userId);
+  const who = name(h.userId) + (typeof d.onBehalfOf === 'string' ? ` (thay ${name(d.onBehalfOf)})` : '');
   const people = ((d.userIds as string[]) ?? []).map(name).join(', ');
   switch (h.type) {
     case 'submitted': return `${who} gửi phiếu`;

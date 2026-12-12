@@ -10,8 +10,8 @@ export async function saveNotifications(c: Tx, e: DomainEvent) {
   if (e.type !== 'notify') return;
   const p = e.payload as NotifyPayload;
   await c.query(
-    `INSERT INTO notifications (tenant_id, user_id, type, ticket_id, ticket_code, title, body) SELECT $1, u, $3, $4, $5, $6, $7 FROM unnest($2::uuid[]) u`,
-    [e.tenantId, p.userIds, p.type, p.ticketId, p.ticketCode, p.title, p.body],
+    `INSERT INTO notifications (tenant_id, user_id, type, ticket_id, ticket_code, title, body, link) SELECT $1, u, $3, $4, $5, $6, $7, $8 FROM unnest($2::uuid[]) u`,
+    [e.tenantId, p.userIds, p.type, p.ticketId, p.ticketCode, p.title, p.body, p.link ?? null],
   );
 }
 
@@ -27,7 +27,7 @@ export class NotificationsController {
       const page = rows.slice(0, PAGE);
       return {
         items: page.map((n) => ({
-          id: n.id, type: n.type, ticketId: n.ticket_id, ticketCode: n.ticket_code, title: n.title, body: n.body,
+          id: n.id, type: n.type, ticketId: n.ticket_id, ticketCode: n.ticket_code, link: n.link ?? `/phieu/${n.ticket_id}`, title: n.title, body: n.body,
           createdAt: n.created_at.toISOString(), read: n.read_at !== null,
         })),
         next: rows.length > PAGE ? page.at(-1)!.id : null,

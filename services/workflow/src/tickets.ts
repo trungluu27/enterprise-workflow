@@ -7,7 +7,7 @@ import {
 import { conflict, CurrentUser, Db, forbidden, idOf, invalid, notFound, parse, type AuthUser, type Tx } from '@ew/platform';
 import { z } from 'zod';
 import { attachFiles } from './files';
-import { asActor, loadCalendar, loadOrg, notify, orgLock, type Actor } from './org';
+import { asActor, DELEGATION_ACTIVE, loadCalendar, loadOrg, notify, orgLock, withDelegates, type Actor } from './org';
 import { canManage, canStart, getTemplate } from './templates';
 
 export type TicketStatus = 'draft' | TicketState['status'];
@@ -33,9 +33,19 @@ export interface TicketRow {
   definition: Definition;
 }
 
+/**
+ * Việc đang mở mà người $1 được làm thay. Không tính việc bổ sung, phiếu do chính họ tạo ở bước duyệt,
+ * và bước mà họ đã có phần (một người không thành hai chữ ký). Cần bảng k (việc) và t (phiếu).
+ */
+const BEHALF = `(k.status = 'open' AND k.kind <> 'supplement' AND NOT (k.kind = 'approve' AND t.creator_id = $1)
+  AND NOT t.state->'slots' @> jsonb_build_array(jsonb_build_object('userId', $1::text))
+  AND NOT t.state->'slots' @> jsonb_build_array(jsonb_build_object('by', $1::text, 'status', 'done'))
+  AND EXISTS (SELECT 1 FROM delegations d WHERE d.user_id = k.user_id AND d.delegate_id = $1 AND ${DELEGATION_ACTIVE}))`;
+
 /** Điều kiện xem phiếu, dùng chung cho mọi truy vấn. $1 = người xem, $2 = có phải Quản trị. Cần bảng t (phiếu) và tp (quy trình). */
 export const VISIBLE = `(t.creator_id = $1 OR (t.status <> 'draft' AND ($2 OR tp.owner_id = $1
-  OR EXISTS (SELECT 1 FROM viewers v WHERE v.ticket_id = t.id AND v.user_id = $1))))`;
+  OR EXISTS (SELECT 1 FROM viewers v WHERE v.ticket_id = t.id AND v.user_id = $1)
+  OR EXISTS (SELECT 1 FROM tasks k WHERE k.ticket_id = t.id AND ${BEHALF}))))`;
 
 export async function getTicket(c: Tx, me: Actor, ticketId: string, lock = false): Promise<TicketRow> {
   const { rows } = await c.query<TicketRow>(
@@ -88,7 +98,7 @@ async function nextCode(c: Tx, tenantId: string, templateId: string, prefix: str
 /** Ghi kết quả của engine: trạng thái phiếu, lịch sử, việc được giao và thông báo. */
 export async function applyResult(c: Tx, t: TicketRow, r: Result, org: Org, action: Action | { type: 'submit'; userId: string } | { type: 'handover'; from: string }) {
   const s = r.state;
-  const actorId = 'userId' in action ? action.userId : undefined;
+  const actorId = action.type === 'button' ? (action.by ?? action.userId) : 'userId' in action ? action.userId : undefined;
   const ended = s.status === 'completed' || s.status === 'rejected' || s.status === 'cancelled';
   const moved = r.opened && action.type !== 'reassign' && action.type !== 'handover';
   const nodeName = ended ? null : s.status === 'needs_info' ? 'Chờ bổ sung' : moved ? r.opened!.name : t.node_name;
@@ -99,14 +109,19 @@ export async function applyResult(c: Tx, t: TicketRow, r: Result, org: Org, acti
        node_since = CASE WHEN $7 THEN NULL WHEN $8 THEN now() ELSE node_since END, finished_at = CASE WHEN $7 THEN now() END WHERE id = $1`,
     [t.id, s.status, JSON.stringify(s), t.title, s.nodeId, nodeName, ended, !!moved],
   );
+  // Ghi đúng ảnh chữ ký đang dùng lúc này; đổi chữ ký về sau không làm đổi phiếu.
+  const signature = actorId ? ((await c.query('SELECT id FROM signatures WHERE user_id = $1 AND active', [actorId])).rows[0]?.id ?? null) : null;
   for (const h of r.history) {
-    await c.query('INSERT INTO history (tenant_id, ticket_id, type, user_id, node_id, node_name, button, reason, details) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [
+    await c.query('INSERT INTO history (tenant_id, ticket_id, type, user_id, node_id, node_name, button, reason, details, signature_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [
       t.tenant_id, t.id, h.type, h.userId ?? null, h.nodeId ?? null, h.nodeName ?? null, h.button ?? null, h.reason ?? null, h.details ? JSON.stringify(h.details) : null,
+      h.userId && ['submitted', 'resubmitted', 'acted'].includes(h.type) ? signature : null,
     ]);
   }
 
   if (action.type === 'button' || action.type === 'resubmit') {
-    await c.query("UPDATE tasks SET status = 'done', closed_at = now() WHERE ticket_id = $1 AND user_id = $2 AND status = 'open'", [t.id, action.userId]);
+    await c.query("UPDATE tasks SET status = 'done', closed_at = now(), done_by = $3 WHERE ticket_id = $1 AND user_id = $2 AND status = 'open'", [t.id, action.userId, actorId]);
+    // Người làm thay giữ quyền xem phiếu mình đã xử lý sau khi hết ủy quyền.
+    await c.query('INSERT INTO viewers (tenant_id, ticket_id, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [t.tenant_id, t.id, actorId]);
   }
   if (action.type === 'reassign' || action.type === 'handover') {
     await c.query("UPDATE tasks SET status = 'closed', closed_at = now() WHERE ticket_id = $1 AND user_id = $2 AND status = 'open'", [t.id, action.from]);
@@ -129,7 +144,7 @@ export async function applyResult(c: Tx, t: TicketRow, r: Result, org: Org, acti
     const back = r.history.find((h) => h.type === 'returned');
     const type = !moved ? 'reassigned' : back ? 'returned' : 'task_assigned';
     const body = !back ? `Chờ bạn: ${o.name}` : `${o.kind === 'supplement' ? 'Cần bổ sung' : back.button}: ${back.reason}`;
-    await notify(c, t.tenant_id, { ...base, type, userIds: o.userIds, body }, actorId);
+    await notify(c, t.tenant_id, { ...base, type, userIds: o.kind === 'supplement' ? o.userIds : await withDelegates(c, o.userIds), body }, actorId);
     if (moved && o.count === 10) {
       await notify(c, t.tenant_id, { ...base, type: 'reopened_often', userIds: [t.owner_id], body: `Bước "${o.name}" đã mở lại 10 lần` });
     }
@@ -155,7 +170,7 @@ export class TicketsController {
       const tasks = await c.query(
         `SELECT k.*, t.code, t.title, t.state->'data' data, tp.name template_name, ver.definition
          FROM tasks k JOIN tickets t ON t.id = k.ticket_id JOIN templates tp ON tp.id = t.template_id JOIN template_versions ver ON ver.id = t.version_id
-         WHERE k.user_id = $1 AND k.status = 'open' ORDER BY k.due_at NULLS LAST, k.opened_at LIMIT 100`,
+         WHERE k.status = 'open' AND (k.user_id = $1 OR ${BEHALF}) ORDER BY k.due_at NULLS LAST, k.opened_at LIMIT 100`,
         [me.id],
       );
       const mine = await c.query<TicketRow & { waiting: string[] }>(
@@ -165,13 +180,20 @@ export class TicketsController {
          ORDER BY t.updated_at DESC LIMIT 50`,
         [me.id],
       );
+      const reports = await c.query(
+        "SELECT id, period_start, period_end, due_at FROM work_reports WHERE user_id = $1 AND submitted_at IS NULL AND due_at > now() - interval '7 days' ORDER BY due_at LIMIT 10",
+        [me.id],
+      );
+      const away = await c.query(`SELECT d.delegate_id, d.ends_on FROM delegations d WHERE d.user_id = $1 AND ${DELEGATION_ACTIVE}`, [me.id]);
       return {
+        reports: reports.rows.map((r) => ({ id: r.id, periodStart: r.period_start, periodEnd: r.period_end, dueAt: iso(r.due_at) })),
+        delegation: away.rows[0] ? { delegateId: away.rows[0].delegate_id, endsOn: away.rows[0].ends_on } : null,
         tasks: tasks.rows.map((r) => {
           const def = r.definition as Definition;
           const node = def.nodes.find((n) => n.id === r.node_id) as StepNode | undefined;
           const money = def.fields.find((f) => f.type === 'money' && typeof r.data?.[f.id] === 'number');
           return {
-            ...taskView(r), ticketId: r.ticket_id, code: r.code, title: r.title, templateName: r.template_name,
+            ...taskView(r), onBehalfOf: r.user_id === me.id ? null : r.user_id, ticketId: r.ticket_id, code: r.code, title: r.title, templateName: r.template_name,
             amount: money ? formatMoney(r.data[money.id]) : null,
             buttons: r.kind === 'supplement' ? [] : (node?.buttons ?? []),
             needsInput: r.kind === 'supplement' || def.fields.some((f) => f.fillAt.includes(r.node_id)),
@@ -232,15 +254,15 @@ export class TicketsController {
       const history = (await c.query('SELECT * FROM history WHERE ticket_id = $1 ORDER BY id', [t.id])).rows;
       const comments = (await c.query('SELECT * FROM comments WHERE ticket_id = $1 ORDER BY created_at', [t.id])).rows;
       const files = (await c.query('SELECT * FROM files WHERE ticket_id = $1 ORDER BY created_at', [t.id])).rows;
-      const mine = tasks.find((k) => k.user_id === me.id);
+      const mine = tasks.find((k) => k.user_id === me.id) ?? (await this.behalfTask(c, t, me));
       const open = t.status === 'running' || t.status === 'needs_info';
       const manages = canManage(me, t);
       return {
         ...brief(t), templateId: t.template_id, templateName: t.template_name, creatorId: t.creator_id, ownerId: t.owner_id,
         submittedAt: iso(t.submitted_at), finishedAt: iso(t.finished_at), since: iso(t.node_since),
         definition: t.definition, data: t.state?.data ?? fitDraft(t.definition, t.draft_data, await loadOrg(c)),
-        tasks: tasks.map(taskView), myTask: mine ? taskView(mine) : null,
-        history: history.map((r) => ({ id: r.id, at: iso(r.at), type: r.type, userId: r.user_id, nodeId: r.node_id, nodeName: r.node_name, button: r.button, reason: r.reason, details: r.details })),
+        tasks: tasks.map(taskView), myTask: mine ? { ...taskView(mine), onBehalfOf: mine.user_id === me.id ? null : mine.user_id } : null,
+        history: history.map((r) => ({ id: r.id, at: iso(r.at), type: r.type, userId: r.user_id, nodeId: r.node_id, nodeName: r.node_name, button: r.button, reason: r.reason, details: r.details, signatureId: r.signature_id })),
         comments: comments.map((r) => ({ id: r.id, userId: r.user_id, body: r.body, fileIds: r.file_ids, createdAt: iso(r.created_at) })),
         files: files.map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, uploadedBy: f.uploaded_by, createdAt: iso(f.created_at) })),
         can: {
@@ -311,9 +333,20 @@ export class TicketsController {
   }
 
   /** Màn hình người dùng có thể đã cũ: việc phải còn mở và đúng là việc họ đang nhìn thấy. */
-  private async myOpenTask(c: Tx, t: TicketRow, me: Actor, taskId: string | undefined) {
+  private async behalfTask(c: Tx, t: TicketRow, me: Actor, taskId?: string) {
+    const { rows } = await c.query(
+      `SELECT k.* FROM tasks k JOIN tickets t ON t.id = k.ticket_id WHERE t.id = $2 AND ($3::text IS NULL OR k.id::text = $3) AND ${BEHALF} ORDER BY k.opened_at LIMIT 1`,
+      [me.id, t.id, taskId ?? null],
+    );
+    return rows[0];
+  }
+
+  /** Trả về người giữ việc: chính họ, hoặc người mà họ đang làm thay. */
+  private async myOpenTask(c: Tx, t: TicketRow, me: Actor, taskId: string | undefined): Promise<string> {
     const { rows } = await c.query("SELECT id, status FROM tasks WHERE ticket_id = $1 AND user_id = $2 ORDER BY opened_at DESC", [t.id, me.id]);
-    if (rows.some((k) => k.status === 'open' && k.id === taskId)) return;
+    if (rows.some((k) => k.status === 'open' && k.id === taskId)) return me.id;
+    const behalf = taskId ? await this.behalfTask(c, t, me, taskId) : undefined;
+    if (behalf) return behalf.user_id;
     if (!rows.length) throw new EngineError('NOT_ASSIGNED', 'Việc này không chờ bạn xử lý.');
     const last = (await c.query('SELECT u.name FROM history h JOIN org_users u ON u.id = h.user_id WHERE h.ticket_id = $1 ORDER BY h.id DESC LIMIT 1', [t.id])).rows[0];
     throw conflict('ALREADY_HANDLED', `Phiếu đã được ${last?.name ?? 'người khác'} xử lý. Màn hình sẽ tải lại.`);
@@ -324,8 +357,8 @@ export class TicketsController {
   act(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ taskId: z.string().optional(), buttonId: z.string(), data: data.optional(), reason }), body);
     return this.change(user, ticketId, key, ['act', b], async (c, t, me) => {
-      await this.myOpenTask(c, t, me, b.taskId);
-      return { type: 'button', userId: me.id, buttonId: b.buttonId, data: b.data, reason: b.reason };
+      const holder = await this.myOpenTask(c, t, me, b.taskId);
+      return { type: 'button', userId: holder, ...(holder === me.id ? {} : { by: me.id }), buttonId: b.buttonId, data: b.data, reason: b.reason };
     });
   }
 
@@ -445,7 +478,7 @@ export function listFilter(q: z.infer<typeof listQuery>, me: Actor) {
   };
   if (q.scope === 'mine') where.push('t.creator_id = $1');
   else where.push("t.status <> 'draft'");
-  if (q.scope === 'todo') where.push("EXISTS (SELECT 1 FROM tasks k WHERE k.ticket_id = t.id AND k.user_id = $1 AND k.status = 'open')");
+  if (q.scope === 'todo') where.push(`EXISTS (SELECT 1 FROM tasks k WHERE k.ticket_id = t.id AND k.status = 'open' AND (k.user_id = $1 OR ${BEHALF}))`);
   if (q.templateId) add('t.template_id = ?', q.templateId);
   if (q.status === 'open') where.push("t.status IN ('running', 'needs_info')");
   else if (q.status) add('t.status = ?', q.status);

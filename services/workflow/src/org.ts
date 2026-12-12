@@ -98,6 +98,15 @@ const statusOf: Record<EngineError['code'], number> = {
 };
 export const toAppError = (e: EngineError) => new AppError(statusOf[e.code], e.code, e.message, e.fields);
 
+/** Khoảng ủy quyền đang có hiệu lực hôm nay (giờ Việt Nam). Cần bảng d là delegations. */
+export const DELEGATION_ACTIVE = "(d.cancelled_at IS NULL AND (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN d.starts_on AND d.ends_on)";
+
+/** Thêm người đang được ủy quyền, để việc mới và nhắc hạn tới cả hai. */
+export async function withDelegates(c: Tx, userIds: string[]): Promise<string[]> {
+  const { rows } = await c.query(`SELECT d.delegate_id FROM delegations d WHERE d.user_id = ANY($1) AND ${DELEGATION_ACTIVE}`, [userIds]);
+  return [...userIds, ...rows.map((r) => r.delegate_id as string)];
+}
+
 /** Gửi thông báo, bỏ người gây ra sự việc và người trùng. */
 export async function notify(c: Tx, tenantId: string, p: NotifyPayload, exceptUserId?: string) {
   const userIds = [...new Set(p.userIds)].filter((id) => id !== exceptUserId);

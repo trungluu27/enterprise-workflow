@@ -5,8 +5,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { api, ApiError, errorText } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import { dueText, fullTime, waited } from '@/lib/time';
-import type { HomeTask, HomeTicket, TemplateInfo, TicketListItem } from '@/lib/types';
+import { dueText, fullTime, shortTime, waited } from '@/lib/time';
+import type { Home, HomeTask, TemplateInfo, TicketListItem } from '@/lib/types';
+import { formatDate } from '@ew/engine';
+import { periodTitle } from './work-reports';
 import { Button, cx, Dialog, Empty, ErrorNote, LinkButton, Loading, PageHead, StatusTag, statusText, Tag, TextArea, useToast } from './kit';
 
 /** Mã chống trùng giữ nguyên khi người dùng bấm lại sau lỗi mạng, đổi mới sau khi thành công. */
@@ -36,6 +38,7 @@ export const Due = ({ at, overdue }: { at: string | null; overdue: boolean }) =>
   at ? <Tag className={overdue ? 'bg-stamp-soft text-stamp' : 'bg-desk text-muted'}>{dueText(at)}</Tag> : null;
 
 function TaskCard({ task }: { task: HomeTask }) {
+  const { name } = useSession();
   const toast = useToast();
   const client = useQueryClient();
   const router = useRouter();
@@ -65,7 +68,7 @@ function TaskCard({ task }: { task: HomeTask }) {
       <Link href={href} className="block px-4 pt-3 pb-2 hover:bg-desk/50">
         <span className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><span>{task.code}</span><Due at={task.dueAt} overdue={task.overdue} /></span>
         <span className="mt-1 block font-semibold break-words">{task.title}</span>
-        <span className="block text-muted">{task.kind === 'supplement' ? 'Cần bạn bổ sung thông tin' : `Chờ bạn: ${task.name}`}</span>
+        <span className="block text-muted">{task.kind === 'supplement' ? 'Cần bạn bổ sung thông tin' : `Chờ bạn: ${task.name}`}{task.onBehalfOf && <span className="font-medium text-wait"> thay {name(task.onBehalfOf)}</span>}</span>
       </Link>
       <div className="flex flex-wrap gap-2 px-4 pt-1 pb-4">
         {task.needsInput || !forward ? (
@@ -96,16 +99,25 @@ function TaskCard({ task }: { task: HomeTask }) {
 export function HomePage() {
   const { name, me } = useSession();
   const [tab, setTab] = useState<'tasks' | 'tickets'>('tasks');
-  const q = useQuery({ queryKey: ['home'], queryFn: () => api<{ tasks: HomeTask[]; tickets: HomeTicket[] }>('workflow', '/home'), refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: ['home'], queryFn: () => api<Home>('workflow', '/home'), refetchInterval: 30_000 });
   if (q.isLoading) return <Loading />;
   if (!q.data) return <ErrorNote error={q.error} action={<Button small onClick={() => q.refetch()}>Thử lại</Button>} />;
-  const { tasks, tickets } = q.data;
+  const { tasks, tickets, reports, delegation } = q.data;
   const head = (id: typeof tab, label: string) => (
     <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={cx('flex-1 rounded-md py-2 font-medium', tab === id ? 'bg-paper text-ink shadow-sm' : 'text-muted')}>{label}</button>
   );
   return (
     <>
       <h1 className="sr-only">Trang chủ</h1>
+      {delegation && <p className="mb-4 rounded-md bg-wait-soft px-4 py-2.5 text-wait">Bạn đang ủy quyền cho {name(delegation.delegateId)} đến hết {formatDate(delegation.endsOn)}. <Link href="/tai-khoan" className="font-medium underline">Xem hoặc hủy</Link></p>}
+      {reports.length > 0 && (
+        <ul className="sheet mb-4 divide-y divide-line" aria-label="Báo cáo cần nộp">
+          {reports.map((r) => {
+            const late = new Date(r.dueAt) < new Date();
+            return <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><span><span className="font-semibold">{periodTitle(r)}</span> <span className={late ? 'text-stamp' : 'text-muted'}>{late ? 'đã quá hạn nộp' : `nộp trước ${shortTime(r.dueAt)}`}</span></span><LinkButton small href={`/bao-cao/${r.id}`}>Viết báo cáo</LinkButton></li>;
+          })}
+        </ul>
+      )}
       <div role="tablist" className="mb-4 flex rounded-lg bg-line/60 p-1 lg:hidden">{head('tasks', `Việc của tôi (${tasks.length})`)}{head('tickets', 'Phiếu tôi tạo')}</div>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <section className={cx(tab !== 'tasks' && 'hidden lg:block')} aria-label="Việc của tôi">

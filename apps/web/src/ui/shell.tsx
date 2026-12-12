@@ -36,14 +36,17 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 function Frame({ children }: { children: ReactNode }) {
-  const { me } = useSession();
+  const { me, org } = useSession();
   const path = usePathname();
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [path]);
   const designs = me.role !== 'member';
+  const leads = designs || org.departments.some((d) => d.headId === me.id) || org.users.some((u) => u.managerId === me.id);
   const items = [
     { href: '/', label: 'Việc của tôi', on: path === '/' },
     { href: '/phieu', label: 'Phiếu', on: path.startsWith('/phieu') },
+    { href: '/bao-cao', label: 'Báo cáo', on: path.startsWith('/bao-cao') },
+    ...(leads ? [{ href: '/thong-ke', label: 'Thống kê', on: path.startsWith('/thong-ke') }] : []),
     ...(designs ? [{ href: '/dang-tac', label: 'Đang tắc ở đâu', on: path.startsWith('/dang-tac') }, { href: '/quy-trinh', label: 'Quy trình', on: path.startsWith('/quy-trinh') }] : []),
     ...(me.role === 'admin' ? [{ href: '/cong-ty', label: 'Công ty', on: path.startsWith('/cong-ty') }] : []),
   ];
@@ -179,10 +182,10 @@ function Bell() {
               <li key={n.id} className="border-b border-line last:border-0">
                 <button
                   type="button"
-                  onClick={() => { if (!n.read) read.mutate({ ids: [n.id] }); setOpen(false); router.push(`/phieu/${n.ticketId}`); }}
+                  onClick={() => { if (!n.read) read.mutate({ ids: [n.id] }); setOpen(false); router.push(n.link); }}
                   className={cx('block w-full px-4 py-3 text-left hover:bg-desk', !n.read && 'bg-pen-soft/60')}
                 >
-                  <span className={cx('block', ['overdue', 'escalated', 'rejected'].includes(n.type) && 'text-stamp', !n.read && 'font-medium')}>{n.body}</span>
+                  <span className={cx('block', ['overdue', 'escalated', 'rejected', 'report_missed', 'report_missing'].includes(n.type) && 'text-stamp', !n.read && 'font-medium')}>{n.body}</span>
                   <span className="block truncate text-sm text-muted">{n.title}</span>
                   <span className="text-sm text-muted">{ago(n.createdAt)}</span>
                 </button>
