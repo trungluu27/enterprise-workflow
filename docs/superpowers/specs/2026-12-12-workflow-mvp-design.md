@@ -12,7 +12,7 @@ Web riêng giúp doanh nghiệp nhỏ lẻ đưa đề xuất, phê duyệt và 
 
 **Đạt khi:**
 
-- Kế toán chưa được đào tạo đưa được quy trình đầu tiên vào chạy trong 30 phút.
+- Kế toán chưa được đào tạo đưa được quy trình đầu tiên vào chạy trong 30 phút, bắt đầu từ một mẫu có sẵn.
 - Giám đốc duyệt xong một phiếu trên điện thoại trong dưới 1 phút.
 
 **Thất bại nếu:** nhiều tính năng nhưng khách vẫn phải nhờ cấu hình hộ.
@@ -21,11 +21,11 @@ Web riêng giúp doanh nghiệp nhỏ lẻ đưa đề xuất, phê duyệt và 
 
 | Từ nghiên cứu | Cách làm trong sản phẩm |
 |---|---|
-| 1Office: nút hành động tên tùy ý | Giữ, nhưng chỉ có 4 loại hành động cố định bên dưới |
-| 1Office: trả lại bước trước, sơ đồ sống | Giữ; hiển thị dạng danh sách bước dọc |
+| 1Office: nút hành động tên tùy ý, sơ đồ tự nối dây | Giữ **(Bạn chốt)**. Mỗi nút thuộc một trong 3 loại cố định để hệ thống hiểu ý nghĩa |
+| 1Office: trả lại bước trước, sơ đồ sống | Giữ; máy tính xem sơ đồ, điện thoại xem danh sách bước đã qua |
 | 1Office: xử lý ngay ở trang chủ | Giữ |
-| Base: đi theo giai đoạn, dễ hiểu | Trình tạo quy trình là danh sách bước, không phải sơ đồ kéo dây |
-| 1Office: nhiều ô cấu hình mỗi bước | Mỗi bước chỉ hiện 4 mục: tên, ai làm, thời hạn, trường cần điền. Phần khác nằm trong "Nâng cao" |
+| 1Office: dễ nối sót, khó tự thiết lập | Bước mới có sẵn nút đã nối, báo lỗi ngay trên khối, có chạy thử, có mẫu |
+| 1Office: nhiều ô cấu hình mỗi bước | Mỗi bước chỉ hiện 5 mục: tên, ai làm, thời hạn, trường cần điền, nút bấm. Phần khác nằm trong "Nâng cao" |
 | Base: tách Request và Workflow | Một khái niệm duy nhất: quy trình gồm bước *Duyệt* và bước *Làm việc* |
 | Base: trả lại là duyệt lại từ đầu | Chỉ duyệt lại khi trường quan trọng thay đổi (mục 4.4) |
 | 1Office: nhiều bước không có thời hạn | Bước mới có sẵn thời hạn 1 ngày làm việc |
@@ -35,14 +35,14 @@ Web riêng giúp doanh nghiệp nhỏ lẻ đưa đề xuất, phê duyệt và 
 
 **Có trong MVP**
 
-1. Đăng ký công ty, mời người dùng qua email, phòng ban, quản lý trực tiếp.
-2. Tạo quy trình từ mẫu có sẵn hoặc từ đầu; form; phát hành phiên bản.
+1. Đăng ký công ty, mời người dùng bằng đường dẫn, phòng ban, quản lý trực tiếp.
+2. Thiết kế quy trình bằng bảng vẽ kéo thả, tự nối dây **(Bạn chốt)**; bắt đầu từ mẫu hoặc trang trắng; form; chạy thử; phát hành phiên bản.
 3. Tạo phiếu, duyệt, làm việc, trả lại, từ chối, thu hồi, hủy, đổi người xử lý.
 4. Bình luận, file đính kèm, lịch sử.
-5. Thời hạn theo giờ làm việc, thông báo trong web và email.
+5. Thời hạn theo giờ làm việc, thông báo trong web **(Bạn chốt)**.
 6. Trang chủ cá nhân, màn hình "Đang tắc ở đâu", xuất Excel, trang in.
 
-**Không có trong MVP:** nhân sự, lương, chấm công, CRM, kho, chat, ký số, Zalo, ứng dụng di động riêng, sơ đồ kéo-thả, quy trình lồng nhau, các nhánh chạy song song độc lập, ủy quyền khi vắng, việc lặp, API công khai, thu phí, AI, đăng nhập Google, nhiều pháp nhân, nhiều ngôn ngữ.
+**Không có trong MVP:** nhân sự, lương, chấm công, CRM, kho, chat, ký số, gửi email, Zalo, ứng dụng di động riêng, quy trình lồng nhau, các nhánh chạy song song độc lập (tại một thời điểm phiếu chỉ ở một bước), ủy quyền khi vắng, việc lặp, API công khai, thu phí, AI, đăng nhập Google, nhiều pháp nhân, nhiều ngôn ngữ.
 
 **Phải tránh:** biến thành ERP; bắt người dùng học thuật ngữ; lộ dữ liệu giữa các công ty.
 
@@ -62,7 +62,7 @@ Một người dùng thuộc một công ty. Email là duy nhất toàn hệ th�
 - @nhắc tên trong bình luận sẽ thêm người đó vào danh sách theo dõi.
 - Phòng ban một cấp, có tối đa một trưởng phòng. **Quản lý trực tiếp** lấy theo khai báo của người dùng; nếu trống thì lấy trưởng phòng (trừ khi chính họ là trưởng phòng).
 - Công ty luôn phải còn ít nhất một Quản trị đang hoạt động.
-- Người **được mời nhưng chưa tham gia** vẫn chọn được làm người xử lý, quản lý hoặc trưởng phòng. Email báo việc gửi cho họ kèm đường dẫn nhận lời mời. Khi phát hành, hệ thống cảnh báo những người chưa tham gia nhưng không chặn. Người phụ trách quy trình phải là người đã tham gia.
+- Người **được mời nhưng chưa tham gia** vẫn chọn được làm người xử lý, quản lý hoặc trưởng phòng. Việc chờ sẵn và hiện ra khi họ tham gia. Khi phát hành, hệ thống cảnh báo những người chưa tham gia nhưng không chặn. Người phụ trách quy trình phải là người đã tham gia.
 - Khóa một người chỉ thực hiện được sau khi chọn người nhận thay (đang hoạt động). Việc đang mở, vị trí trong quy trình, vai trò quản lý trực tiếp và trưởng phòng chuyển sang người này. Nếu người bị khóa phụ trách quy trình mà người nhận không đủ vai trò, màn hình khóa yêu cầu chọn thêm một người phụ trách mới; không tự nâng quyền. Mọi lựa chọn được kiểm tra trước khi khóa, việc chuyển chạy nền qua sự kiện.
 - Mở khóa: bỏ bảng thay thế của người đó cho các việc phát sinh về sau; việc và vai trò đã bàn giao không tự quay lại.
 
@@ -80,25 +80,52 @@ Một người dùng thuộc một công ty. Email là duy nhất toàn hệ th�
 - Bắt buộc hay không.
 - Điền lúc tạo phiếu hoặc ở các bước được chỉ định; ngoài ra chỉ đọc.
 - **Quan trọng** (đổi thì phải duyệt lại): mặc định bật cho trường tiền, bảng có cột tiền. Luôn bật và không tắt được với trường dùng trong điều kiện.
-- Trường quan trọng chỉ có **đúng một nơi điền**: lúc tạo phiếu hoặc một bước duy nhất. Muốn sửa phải trả phiếu về nơi đó. Nhờ vậy bước sau không thể âm thầm đổi số tiền đã duyệt.
+- Trường quan trọng chỉ có **đúng một nơi điền**: lúc tạo phiếu hoặc một bước duy nhất. Muốn sửa phải đưa phiếu quay về nơi đó, theo nút *Trả lại* hoặc vòng lặp đã vẽ.
 
-**Bước** – danh sách có thứ tự:
+**Sơ đồ** gồm các khối và đường nối có hướng. Đường nối được quay ngược, tạo vòng lặp.
+
+| Khối | Quy tắc |
+|---|---|
+| Bắt đầu | Đúng một khối; đại diện cho người tạo gửi phiếu; một đường ra |
+| Duyệt / Làm việc | Một bước giao cho người; mỗi nút bấm là một đường ra |
+| Điều kiện | Các nhánh xét theo thứ tự, lấy nhánh đầu tiên đúng; luôn có nhánh *Còn lại* |
+| Kết thúc | *Hoàn thành* hoặc *Từ chối*; có thể có nhiều khối |
+
+Cấu hình của bước:
 
 | Mục | Quy tắc |
 |---|---|
-| Loại | *Duyệt* hoặc *Làm việc* |
 | Ai làm | Người cụ thể (một hoặc nhiều), quản lý trực tiếp của người tạo, trưởng một phòng ban, người tạo phiếu (chỉ bước Làm việc) |
 | Khi nhiều người | *Một người bất kỳ* (mặc định) hoặc *Tất cả* |
 | Thời hạn | Số giờ hoặc ngày làm việc; mặc định 1 ngày; tắt được |
 | Trường điền | Chọn từ form |
-| Nâng cao: chỉ chạy khi | Một điều kiện trên trường số, tiền, tổng cột tiền hoặc chọn một: `=, ≠, >, ≥, <, ≤` (chọn một chỉ dùng `=, ≠`). Không thỏa thì bỏ qua bước và ghi vào lịch sử |
-| Nâng cao: tên nút | Đổi chữ trên nút |
+| Nút bấm | 1–6 nút, tên tùy ý, mỗi nút thuộc một loại bên dưới |
 
-Điều kiện đặt trên từng bước thay cho rẽ nhánh. Cách này đủ cho "trên 20 triệu thì thêm giám đốc duyệt" mà không cần sơ đồ.
+| Loại nút | Nối tới | Khi bấm |
+|---|---|---|
+| Đi tiếp | Bước, điều kiện hoặc kết thúc *Hoàn thành* bất kỳ, kể cả bước đã qua | Phải điền đủ trường bắt buộc |
+| Trả lại | *Bắt đầu* (người tạo) hoặc một bước có đường dẫn tới bước hiện tại | Bắt buộc có lý do; không cần điền đủ trường |
+| Từ chối | Kết thúc *Từ chối* (chỉ ở bước Duyệt) | Bắt buộc có lý do |
 
-**Kiểm tra trước khi phát hành:** có ít nhất một bước không điều kiện; mọi bước có người làm; trường trong điều kiện phải bắt buộc và được điền trước bước đó; nơi điền là một bước thì bước đó không được có điều kiện; trường quan trọng có đúng một nơi điền. Lỗi được chỉ đúng bước.
+Điều kiện so sánh một trường số, tiền, tổng cột tiền (`=, ≠, >, ≥, <, ≤`) hoặc chọn một (`=, ≠`).
 
-**Xem trước đường đi:** nhập người tạo và giá trị thử, hệ thống hiện các bước sẽ chạy và ai nhận. Không tạo dữ liệu thật.
+**Hỗ trợ khi vẽ:**
+
+- Kéo khối từ thanh bên; thả lên một đường nối thì khối tự chèn vào giữa.
+- Bước Duyệt mới có sẵn *Đồng ý*, *Trả lại* (đã nối về người tạo) và *Từ chối* (đã nối tới kết thúc). Bước Làm việc có sẵn *Hoàn thành* và *Trả lại*. Người dùng chỉ phải nối nút đi tiếp.
+- Đường trả lại vẽ nét đứt, có nút ẩn/hiện để sơ đồ đỡ rối.
+- Hoàn tác, làm lại, tự sắp xếp, phóng to/thu nhỏ, tự lưu nháp.
+- Sửa sơ đồ cần màn hình từ 1024px; màn hình nhỏ chỉ xem.
+
+**Kiểm tra trước khi phát hành** (lỗi hiện ngay trên khối, kèm cách sửa):
+
+- Mọi nút và nhánh đều đã nối; mọi khối đến được từ *Bắt đầu*; từ mọi khối đều đến được một *Kết thúc*; có đường tới *Hoàn thành*.
+- Không có vòng lặp chỉ gồm khối Điều kiện.
+- Trường dùng trong điều kiện phải bắt buộc và nơi điền nằm trên **mọi** đường từ *Bắt đầu* tới điều kiện đó.
+- Trường quan trọng có đúng một nơi điền; mọi bước có người làm.
+- Bước *Tất cả* chỉ có một nút *Đi tiếp*, để không có hai người chọn hai hướng.
+
+**Chạy thử:** chọn người tạo, nhập giá trị thử rồi bấm các nút như thật; sơ đồ sáng dần theo đường đi và hiện ai nhận việc. Không tạo dữ liệu thật.
 
 ### 4.2 Trạng thái phiếu
 
@@ -108,8 +135,8 @@ stateDiagram-v2
   Nhap --> DangChay: Gửi
   DangChay --> CanBoSung: Trả lại cho người tạo
   CanBoSung --> DangChay: Gửi lại
-  DangChay --> HoanThanh: Xong bước cuối
-  DangChay --> TuChoi: Từ chối
+  DangChay --> HoanThanh: Tới khối Hoàn thành
+  DangChay --> TuChoi: Tới khối Từ chối
   DangChay --> DaHuy: Thu hồi hoặc hủy
   CanBoSung --> DaHuy: Thu hồi hoặc hủy
 ```
@@ -120,9 +147,7 @@ Việc (giao cho người) có trạng thái *Đang mở, Xong, Đã đóng*. "Q
 
 | Hành động | Ai | Quy tắc |
 |---|---|---|
-| Đồng ý / Hoàn thành | Người được giao | Phải điền đủ trường bắt buộc của bước |
-| Trả lại | Người được giao | Chọn người tạo hoặc một bước đã xong trước đó; bắt buộc có lý do |
-| Từ chối | Người được giao ở bước Duyệt | Bắt buộc có lý do; phiếu kết thúc, kể cả khi bước cần *Tất cả* |
+| Bấm nút của bước (Đi tiếp, Trả lại, Từ chối) | Người được giao | Theo bảng loại nút ở mục 4.1; phiếu đi theo đường đã nối |
 | Thu hồi | Người tạo | Chỉ khi chưa ai hoàn thành bước nào |
 | Hủy | Người phụ trách, Quản trị | Bắt buộc có lý do |
 | Đổi người xử lý | Người phụ trách, Quản trị | Thời hạn tính lại từ đầu |
@@ -130,15 +155,22 @@ Việc (giao cho người) có trạng thái *Đang mở, Xong, Đã đóng*. "Q
 
 Với bước *Một người bất kỳ*, khi một người xử lý thì việc của những người khác đóng lại. Với *Tất cả*, một lần trả lại hoặc từ chối đóng việc của những người còn lại.
 
-### 4.4 Trả lại và gửi lại
+### 4.4 Trả lại, gửi lại và vòng lặp
 
-1. Bước đích mở lại. Các bước nằm giữa vẫn được coi là đã xong.
-2. Khi bước đích hoàn tất, hệ thống so dữ liệu trước và sau:
-   - Không trường **quan trọng** nào đổi: đi thẳng đến bước kế tiếp chưa xong, tức là bước đã trả lại.
-   - Có trường quan trọng đổi: mọi bước phía sau bước đích mất trạng thái đã xong và chạy lại.
-3. Điều kiện của các bước phía sau luôn được tính lại, kể cả bước từng bị bỏ qua.
-4. Với bước *Tất cả*, kết quả lưu theo **từng người**. Nếu không trường quan trọng nào đổi, người đã đồng ý không phải duyệt lại; chỉ người trả lại và người chưa xử lý nhận việc. Nếu chính bước đó là đích trả lại thì mọi người làm lại.
-5. Lịch sử ghi rõ bước nào được giữ, bước nào phải làm lại và vì trường nào.
+**Đi theo nút *Đi tiếp*:** đến bước nào thì bước đó phải xử lý, kể cả đã xử lý trước đây. Vòng lặp do người dùng vẽ (báo giá → thương lượng → báo giá lại) luôn chạy thật.
+
+**Sau một lần *Trả lại*:**
+
+1. Mỗi lần hoàn thành một bước, hệ thống lưu nút đã bấm và giá trị các trường quan trọng **đã có** lúc đó.
+2. Khi bước nhận trả lại hoàn tất, hệ thống đi theo sơ đồ và tính lại mọi điều kiện. Gặp bước đã hoàn thành mà các giá trị đã lưu không đổi thì **giữ kết quả cũ** và đi tiếp theo nút đã bấm.
+3. Hệ thống dừng và giao việc tại bước đầu tiên thuộc một trong các trường hợp: bước đã trả lại, bước chưa từng xong, bước có giá trị quan trọng đã đổi, hoặc bước đã đi qua một lần trong lượt này.
+4. Từ bước đó trở đi là đi tiếp bình thường.
+5. Với bước *Tất cả*, kết quả lưu theo từng người. Nếu giá trị quan trọng không đổi, chỉ người trả lại và người chưa xử lý nhận việc. Nếu chính bước đó là đích trả lại thì mọi người làm lại.
+6. Lịch sử ghi rõ bước nào được giữ, bước nào phải làm lại và vì trường nào.
+
+Trả lại lồng nhau (bước đang bổ sung lại trả tiếp về trước) dùng đúng quy tắc trên; có thể phải duyệt lại nhiều hơn mức tối thiểu. Đây là lựa chọn nghiêng về an toàn.
+
+Một bước mở đến lần thứ 10 trong cùng một phiếu thì báo người phụ trách, không chặn.
 
 Ví dụ: kế toán trả phiếu 30 triệu vì thiếu hóa đơn. Bổ sung file thì trưởng phòng không phải duyệt lại. Đổi số tiền thì phải duyệt lại.
 
@@ -162,11 +194,13 @@ Trả lại cho người tạo sẽ tạo một việc *Bổ sung* cho họ, th�
 
 Ngưỡng tiền sửa được ngay khi dùng mẫu. Mẫu hỏi người dùng ai là giám đốc, kế toán, người mua hàng, hành chính (tùy mẫu), rồi điền sẵn vào các bước.
 
-| Mẫu | Các bước |
+| Mẫu | Đường đi chính |
 |---|---|
-| Đề nghị thanh toán | Quản lý trực tiếp duyệt → Kế toán kiểm tra (Duyệt) → Giám đốc duyệt nếu ≥ 20 triệu → Kế toán chi tiền và tải chứng từ (Làm việc) |
-| Mua hàng | Quản lý duyệt nhu cầu → Người mua nhập báo giá (Làm việc) → Giám đốc duyệt nếu tổng ≥ 20 triệu → Người tạo xác nhận nhận hàng (Làm việc) |
+| Đề nghị thanh toán | Quản lý trực tiếp duyệt → Kế toán kiểm tra (Duyệt) → Điều kiện: ≥ 20 triệu thì Giám đốc duyệt → Kế toán chi tiền và tải chứng từ (Làm việc) |
+| Mua hàng | Quản lý duyệt nhu cầu → Người mua nhập báo giá (Làm việc) → Điều kiện: tổng ≥ 20 triệu thì Giám đốc duyệt, có nút *Báo giá lại* trả về người mua → Người tạo xác nhận nhận hàng (Làm việc) |
 | Nghỉ phép | Quản lý trực tiếp duyệt → Hành chính ghi nhận (Làm việc) |
+
+Các nút *Trả lại* và *Từ chối* dùng mặc định ở mục 4.1.
 
 Trường của từng mẫu (**đậm** là trường quan trọng; người dùng sửa được):
 
@@ -193,15 +227,27 @@ Chờ bạn: Giám đốc duyệt
 [ Đồng ý ]  [ Trả lại ]  [ Xem ]
 ```
 
-*Đồng ý* bấm được ngay trên thẻ nếu bước không có trường phải điền; có hộp xác nhận hiện tiêu đề và số tiền. Ngược lại, nút mở chi tiết phiếu.
+Thẻ hiện nút *Đi tiếp* đầu tiên và *Trả lại*; các nút còn lại nằm trong chi tiết. Nút *Đi tiếp* bấm được ngay trên thẻ nếu bước không có trường phải điền; có hộp xác nhận hiện tiêu đề và số tiền. Ngược lại, nút mở chi tiết phiếu.
 
-**Chi tiết phiếu**: dữ liệu form, danh sách bước dọc (đã xong / đang chờ ai, bao lâu / sắp tới), file, bình luận, lịch sử, thanh nút cố định ở cuối màn hình.
+**Chi tiết phiếu**: dữ liệu form, các bước đã qua và bước đang chờ (ai, bao lâu), sơ đồ tô sáng vị trí hiện tại (máy tính; điện thoại mở riêng), file, bình luận, lịch sử, thanh nút cố định ở cuối màn hình.
 
-**Tạo quy trình**: 3 phần trên một trang: *Thông tin cần điền → Các bước → Xem trước và phát hành*. Tự lưu bản nháp.
+**Tạo quy trình**: 3 thẻ *Thông tin cần điền → Sơ đồ → Chạy thử và phát hành*.
+
+```text
+┌ Khối ──────┐ ┌ Sơ đồ ─────────────────────────────┐ ┌ Cấu hình bước ┐
+│ Duyệt      │ │ (Bắt đầu)─►[Quản lý duyệt]         │ │ Tên           │
+│ Làm việc   │ │     ▲        │ Đồng ý              │ │ Ai làm        │
+│ Điều kiện  │ │     ┆        ▼                     │ │ Thời hạn      │
+│ Kết thúc   │ │     └┄┄┄[Kế toán kiểm tra]─► ...   │ │ Trường điền   │
+└────────────┘ └────────────────────────────────────┘ │ Nút bấm       │
+ Hoàn tác · Tự sắp xếp · Ẩn đường trả lại · 2 lỗi      └───────────────┘
+```
 
 **Đang tắc ở đâu** (Người phụ trách, Quản trị): mỗi quy trình liệt kê từng bước với số phiếu đang chờ, số quá hạn, phiếu chờ lâu nhất và người đang giữ. Bấm vào ra danh sách phiếu.
 
-**Khác**: danh sách phiếu có lọc, tìm, xuất Excel (tối đa 5.000 dòng); thông báo; quản lý người dùng, phòng ban, lịch làm việc. In phiếu bằng trang in của trình duyệt, người dùng tự lưu PDF.
+**Thông báo trong web**: chuông có số chưa đọc, số trên tiêu đề tab, danh sách thông báo mở thẳng tới phiếu; tự cập nhật trong vòng 30 giây khi đang mở web.
+
+**Khác**: danh sách phiếu có lọc, tìm, xuất Excel (tối đa 5.000 dòng); quản lý người dùng, phòng ban, lịch làm việc. In phiếu bằng trang in của trình duyệt, người dùng tự lưu PDF.
 
 ## 6. Kiến trúc
 
@@ -211,9 +257,11 @@ Chờ bạn: Giám đốc duyệt
 |---|---|
 | A. 7–8 service nhỏ | Mở rộng từng phần, nhưng một lần duyệt trải qua nhiều service và quá nặng cho một người |
 | **B. 3 service theo nghiệp vụ** | Ranh giới rõ, một người vận hành được; service quy trình lớn hơn các service khác |
-| C. 3 service + Camunda | Có sẵn nhiều tính năng, nhưng thêm hệ thống nặng và quy tắc trả lại phải uốn theo |
+| C. 3 service + Camunda | Có sẵn nhiều tính năng, nhưng thêm hệ thống nặng và quy tắc giữ kết quả duyệt khi trả lại vẫn phải tự viết |
 
-**Chọn B (Bạn chốt).** Microservice là yêu cầu của chủ sản phẩm; một người làm cùng Claude. **(Bạn chốt)**
+Cách thiết kế quy trình cũng đã cân nhắc hai kiểu: khối thả vào luồng tự nối (dễ dùng, làm nhanh hơn) và bảng vẽ tự nối dây (linh hoạt hơn, tốn công hơn). **Chọn bảng vẽ tự nối dây (Bạn chốt).**
+
+**Chọn 3 service (Bạn chốt).** Microservice là yêu cầu của chủ sản phẩm; một người làm cùng Claude. **(Bạn chốt)**
 
 ### 6.2 Thành phần
 
@@ -230,7 +278,6 @@ flowchart LR
   Q --> F
   Q --> N[Tác vụ nền - NestJS]
   N --> PN[(schema notification)]
-  N --> M[Email]
   W --> N
 ```
 
@@ -238,23 +285,25 @@ flowchart LR
 |---|---|
 | Tài khoản | Công ty, người dùng, phòng ban, vai trò, lịch làm việc, đăng nhập, lời mời |
 | Quy trình | Mẫu, phiên bản, phiếu, việc, dữ liệu form, file, bình luận, lịch sử, quét thời hạn, báo cáo, Excel |
-| Tác vụ nền | Thông báo trong web, email, thử lại |
+| Tác vụ nền | Thông báo trong web; là nơi thêm email và Zalo sau MVP |
 
 - Một máy chủ PostgreSQL, mỗi service một schema và một tài khoản riêng. Không service nào đọc schema của service khác.
 - Web là cửa duy nhất ra internet; nó chuyển tiếp lệnh đến các service trong mạng nội bộ.
-- TypeScript, monorepo pnpm, gói dùng chung cho kiểu dữ liệu sự kiện và API. Thư viện truy cập dữ liệu, giao diện và nhà cung cấp email do người xây chọn.
-- Chạy bằng Docker Compose trên một máy chủ. Môi trường phát triển có kho file và hộp thư giả lập.
+- TypeScript, monorepo pnpm, gói dùng chung cho kiểu dữ liệu sự kiện và API. Thư viện truy cập dữ liệu, giao diện và vẽ sơ đồ do người xây chọn (gợi ý React Flow cho sơ đồ).
+- Chạy bằng Docker Compose trên một máy chủ. Môi trường phát triển có kho file giả lập.
 
 ### 6.3 Trao đổi giữa các service
 
 - Service ghi dữ liệu và sự kiện vào bảng *outbox* trong cùng giao dịch, rồi một tiến trình đẩy sang hàng đợi. Người nhận bỏ qua sự kiện đã xử lý theo mã sự kiện.
 - Service Quy trình giữ bản sao chỉ đọc của người dùng, phòng ban và lịch làm việc, cập nhật bằng sự kiện có số thứ tự phiên bản để bỏ bản cũ. Có lệnh đồng bộ lại toàn bộ. Nhờ vậy vẫn duyệt được khi service Tài khoản tạm dừng (trong thời gian phiên còn hạn).
-- Tác vụ nền nhận đủ dữ liệu trong sự kiện (người nhận, email, tiêu đề, đường dẫn), không gọi ngược lại.
+- Tác vụ nền nhận đủ dữ liệu trong sự kiện (người nhận, tiêu đề, đường dẫn), không gọi ngược lại.
 - Sự kiện hỏng sau 5 lần thử vào hàng lỗi, có ghi log và cách chạy lại.
 
 ### 6.4 Engine quy trình
 
-- Là hàm thuần: *(định nghĩa, trạng thái, hành động, bản sao tổ chức) → trạng thái mới + lịch sử + việc cần tạo*. Không truy cập cơ sở dữ liệu, dùng lại cho "Xem trước đường đi".
+- Là hàm thuần: *(định nghĩa, trạng thái, hành động, bản sao tổ chức) → trạng thái mới + lịch sử + việc cần tạo*. Không truy cập cơ sở dữ liệu, dùng lại cho "Chạy thử".
+- Định nghĩa là danh sách khối và đường nối. Bộ kiểm tra trước khi phát hành cũng là hàm thuần, dùng chung cho trình duyệt và máy chủ; máy chủ luôn kiểm tra lại.
+- Chuỗi điều kiện và bước được giữ kết quả chạy hết trong một lần, có giới hạn số khối đi qua để không bao giờ treo.
 - Mỗi hành động chạy trong một giao dịch, khóa dòng phiếu. Người đến sau nhận thông báo "Phiếu đã được [tên] xử lý" và màn hình tải lại.
 - Mỗi lần bấm gửi kèm mã chống trùng; gửi lại cùng mã trả về kết quả cũ.
 - Dữ liệu form lưu JSON, được kiểm tra ở máy chủ theo phiên bản quy trình.
@@ -262,14 +311,17 @@ flowchart LR
 ### 6.5 Bảo mật và dữ liệu
 
 - Mọi bảng nghiệp vụ có mã công ty và bật Row-Level Security của PostgreSQL. Mã công ty lấy từ phiên đăng nhập, không lấy từ dữ liệu gửi lên.
-- Đăng nhập email + mật khẩu (băm Argon2id), xác minh email, quên mật khẩu, giới hạn số lần thử. Phiên ngắn 15 phút kèm mã gia hạn trong cookie HttpOnly; khóa người dùng thì không gia hạn được nữa, và service Quy trình chặn ngay khi nhận sự kiện khóa.
+- Đăng nhập email + mật khẩu (băm Argon2id), giới hạn số lần thử. MVP không gửi email nên **chưa xác minh email**.
+- Mời người: Quản trị chép đường dẫn gắn với một email, dùng một lần, hết hạn sau 7 ngày, có thể thu hồi. Quên mật khẩu: Quản trị tạo đường dẫn đặt lại, hết hạn sau 24 giờ. Quản trị duy nhất quên mật khẩu thì người vận hành dùng lệnh trên máy chủ.
+- Phiên ngắn 15 phút kèm mã gia hạn trong cookie HttpOnly; khóa người dùng thì không gia hạn được nữa, và service Quy trình chặn ngay khi nhận sự kiện khóa.
 - File: tối đa 20MB, loại PDF, ảnh, Word, Excel; kiểm tra quyền rồi mới cấp đường dẫn tải 5 phút.
 - Lịch sử chỉ được thêm, tài khoản ứng dụng không có quyền sửa/xóa.
 - Sao lưu cơ sở dữ liệu và file hằng ngày, giữ 14 ngày, có thử khôi phục trước khi cho khách dùng.
 
 ## 7. Kiểm thử
 
-- **Engine**: bảng kịch bản cho điều kiện, bỏ qua bước, một người/tất cả, trả lại lồng nhau, trường quan trọng đổi/không đổi, thiếu người duyệt, người tạo là người duyệt.
+- **Engine**: bảng kịch bản cho điều kiện, nhiều nút nhiều hướng, vòng lặp, một người/tất cả, trả lại lồng nhau, trường quan trọng đổi/không đổi, thiếu người duyệt, người tạo là người duyệt.
+- **Kiểm tra sơ đồ**: nút chưa nối, khối không tới được, đường cụt, vòng lặp chỉ có điều kiện, trường điều kiện có thể chưa điền.
 - **Tích hợp**: hai người duyệt cùng lúc; gửi trùng; sự kiện đến trùng hoặc sai thứ tự; công ty A không đọc được dữ liệu công ty B ở API, file và Excel.
 - **Đầu cuối**: ba mẫu có sẵn chạy trọn vẹn trên màn hình điện thoại và máy tính.
 - **Người thật**: 2–3 người không rành kỹ thuật thử tạo quy trình, đo mốc 30 phút.
@@ -278,21 +330,24 @@ flowchart LR
 
 Mỗi mốc phải chạy được và xem được:
 
-1. **Khung**: 3 service + web chạy bằng một lệnh; luồng sự kiện và gửi email cơ bản (hộp thư giả lập); đăng ký, đăng nhập, phòng ban, lời mời; cách ly công ty.
-2. **Chạy phiếu**: engine và mẫu Thanh toán tạo sẵn bằng dữ liệu; tạo, duyệt, trả lại, file, lịch sử, trang chủ.
-3. **Tạo quy trình**: form, bước, xem trước, phát hành; đủ ba mẫu.
-4. **Không để việc tắc**: thời hạn, thông báo, email, "Đang tắc ở đâu", khóa và bàn giao người dùng.
+1. **Khung**: 3 service + web chạy bằng một lệnh; luồng sự kiện giữa các service; đăng ký, đăng nhập, phòng ban, lời mời; cách ly công ty.
+2. **Chạy phiếu**: engine chạy trên sơ đồ và mẫu Thanh toán tạo sẵn bằng dữ liệu; tạo, duyệt, trả lại, file, lịch sử, trang chủ.
+3. **Tạo quy trình**: form, bảng vẽ kéo thả, kiểm tra lỗi, chạy thử, phát hành; đủ ba mẫu. Đây là mốc tốn công nhất.
+4. **Không để việc tắc**: thời hạn, thông báo trong web, "Đang tắc ở đâu", khóa và bàn giao người dùng.
 5. **Sẵn sàng cho khách**: Excel, trang in, sao lưu, triển khai máy chủ, thử với người thật.
 
-Sau mốc 2 chỉ **trình diễn bằng dữ liệu mẫu**, có thể xóa làm lại. Khách chỉ nhập dữ liệu thật sau mốc 5, khi đã có máy chủ, email thật và sao lưu.
+Sau mốc 2 chỉ **trình diễn bằng dữ liệu mẫu**, có thể xóa làm lại. Khách chỉ nhập dữ liệu thật sau mốc 5, khi đã có máy chủ và sao lưu.
 
 ## 9. Để người xây quyết định
 
-Bố cục và màu sắc chi tiết, thư viện giao diện, ORM, cấu trúc thư mục trong từng service, tên sự kiện và API, nhà cung cấp máy chủ và email, câu chữ thông báo.
+Bố cục và màu sắc chi tiết, thư viện giao diện, ORM, cấu trúc thư mục trong từng service, tên sự kiện và API, nhà cung cấp máy chủ, câu chữ thông báo.
 
 ## 10. Rủi ro đã biết
 
 - Khách hàng giả định chưa được kiểm chứng. Nên trình diễn bản sau mốc 2 cho 2–3 doanh nghiệp để lấy ý kiến.
-- Danh sách bước không vẽ được các nhánh chạy song song độc lập. Chấp nhận trong MVP.
+- Bảng vẽ tự do khó dùng hơn với người không rành kỹ thuật, có thể không đạt mốc 30 phút. Giảm bằng mẫu, nút nối sẵn, báo lỗi và chạy thử; đo với người thật ở mốc 5.
+- Người thiết kế có thể vẽ đường khiến số tiền đổi mà không quay lại bước Duyệt. Hệ thống chạy đúng sơ đồ và ghi lịch sử, không tự thêm bước duyệt.
+- Không có email nên ai không mở web sẽ không biết có việc mới. Email hoặc Zalo là ưu tiên đầu tiên sau MVP.
+- Chưa có các nhánh chạy song song độc lập. Chấp nhận trong MVP.
 - Một máy chủ là một điểm hỏng. Chấp nhận với vài khách đầu, bù bằng sao lưu.
 - Lưu dữ liệu cá nhân của nhân viên khách hàng: cần rà soát quy định pháp luật trước khi thu phí.
