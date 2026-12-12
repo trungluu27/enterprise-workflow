@@ -6,7 +6,7 @@
 
 **Architecture:** Three NestJS services (identity, workflow, worker) behind a Next.js web app that is the only public entry. Each service owns one PostgreSQL schema; services exchange events through a transactional outbox and BullMQ. The process engine and the diagram validator are pure functions in a shared package.
 
-**Tech Stack:** TypeScript, pnpm workspace (through corepack), NestJS, `pg` with SQL migrations, BullMQ/Redis, zod, MinIO (S3), Next.js App Router, React Flow (`@xyflow/react`), Vitest, Playwright, Docker Compose.
+**Tech Stack:** TypeScript, pnpm workspace (through corepack), NestJS, `pg` with SQL migrations, BullMQ/Redis, zod, SeaweedFS (S3), Next.js App Router, React Flow (`@xyflow/react`), Vitest, Playwright, Docker Compose.
 
 **Spec:** `docs/superpowers/specs/2026-12-12-workflow-mvp-design.md`
 

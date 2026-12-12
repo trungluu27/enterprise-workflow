@@ -1,0 +1,13 @@
+packages:
+  - packages/*
+  - services/*
+  - apps/*
+  - e2e
+allowBuilds:
+  argon2: true
+  esbuild: true
+  sharp: true
+  msgpackr-extract: true
+  '@nestjs/core': false
+minimumReleaseAgeExclude:
+  - bullmq@6.7.14
