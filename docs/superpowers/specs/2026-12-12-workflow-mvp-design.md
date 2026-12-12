@@ -35,14 +35,14 @@ Web riêng giúp doanh nghiệp nhỏ lẻ đưa đề xuất, phê duyệt và 
 
 **Có trong MVP**
 
-1. Đăng ký công ty, mời người dùng qua email hoặc đường dẫn, phòng ban, quản lý trực tiếp.
+1. Đăng ký công ty, mời người dùng bằng đường dẫn, phòng ban, quản lý trực tiếp.
 2. Thiết kế quy trình bằng bảng vẽ kéo thả, tự nối dây **(Bạn chốt)**; bắt đầu từ mẫu hoặc trang trắng; form; chạy thử; phát hành phiên bản.
 3. Tạo phiếu, duyệt, làm việc, trả lại, từ chối, thu hồi, hủy, đổi người xử lý.
 4. Bình luận, file đính kèm, lịch sử.
-5. Thời hạn theo giờ làm việc, thông báo trong web làm trước, sau đó đến email **(Bạn chốt)**.
+5. Thời hạn theo giờ làm việc, thông báo trong web **(Bạn chốt)**.
 6. Trang chủ cá nhân, màn hình "Đang tắc ở đâu", xuất Excel, trang in.
 
-**Không có trong MVP:** nhân sự, lương, chấm công, CRM, kho, chat, ký số, Zalo, ứng dụng di động riêng, quy trình lồng nhau, các nhánh chạy song song độc lập (tại một thời điểm phiếu chỉ ở một bước), ủy quyền khi vắng, việc lặp, API công khai, thu phí, AI, đăng nhập Google, nhiều pháp nhân, nhiều ngôn ngữ.
+**Không có trong MVP:** nhân sự, lương, chấm công, CRM, kho, chat, ký số, gửi email, Zalo, ứng dụng di động riêng, quy trình lồng nhau, các nhánh chạy song song độc lập (tại một thời điểm phiếu chỉ ở một bước), ủy quyền khi vắng, việc lặp, API công khai, thu phí, AI, đăng nhập Google, nhiều pháp nhân, nhiều ngôn ngữ.
 
 **Phải tránh:** biến thành ERP; bắt người dùng học thuật ngữ; lộ dữ liệu giữa các công ty.
 
@@ -62,7 +62,7 @@ Một người dùng thuộc một công ty. Email là duy nhất toàn hệ th�
 - @nhắc tên trong bình luận sẽ thêm người đó vào danh sách theo dõi.
 - Phòng ban một cấp, có tối đa một trưởng phòng. **Quản lý trực tiếp** lấy theo khai báo của người dùng; nếu trống thì lấy trưởng phòng (trừ khi chính họ là trưởng phòng).
 - Công ty luôn phải còn ít nhất một Quản trị đang hoạt động.
-- Người **được mời nhưng chưa tham gia** vẫn chọn được làm người xử lý, quản lý hoặc trưởng phòng. Việc chờ sẵn và hiện ra khi họ tham gia; trước đó họ chỉ nhận email mời, Quản trị có nút gửi lại. Khi phát hành, hệ thống cảnh báo những người chưa tham gia nhưng không chặn. Người phụ trách quy trình phải là người đã tham gia.
+- Người **được mời nhưng chưa tham gia** vẫn chọn được làm người xử lý, quản lý hoặc trưởng phòng. Việc chờ sẵn và hiện ra khi họ tham gia. Khi phát hành, hệ thống cảnh báo những người chưa tham gia nhưng không chặn. Người phụ trách quy trình phải là người đã tham gia.
 - Khóa một người chỉ thực hiện được sau khi chọn người nhận thay (đang hoạt động). Việc đang mở, vị trí trong quy trình, vai trò quản lý trực tiếp và trưởng phòng chuyển sang người này. Nếu người bị khóa phụ trách quy trình mà người nhận không đủ vai trò, màn hình khóa yêu cầu chọn thêm một người phụ trách mới; không tự nâng quyền. Mọi lựa chọn được kiểm tra trước khi khóa, việc chuyển chạy nền qua sự kiện.
 - Mở khóa: bỏ bảng thay thế của người đó cho các việc phát sinh về sau; việc và vai trò đã bàn giao không tự quay lại.
 
@@ -190,22 +190,18 @@ Trả lại cho người tạo sẽ tạo một việc *Bổ sung* cho họ, th�
 - Thời hạn tính khi việc mở; sửa lịch không đổi việc đang mở.
 - Nhắc người xử lý khi còn 25% thời hạn và khi quá hạn. Quá hạn thêm 1 ngày làm việc thì báo người phụ trách. Mỗi mốc gửi đúng một lần.
 
-### 4.7 Thông báo
+### 4.7 Thông báo trong web
 
-| Sự việc | Người nhận | Web | Email |
-|---|---|---|---|
-| Có việc mới, phiếu bị trả lại, được chuyển việc | Người được giao | Có | Có |
-| Sắp hết hạn | Người được giao | Có | Không |
-| Quá hạn | Người được giao | Có | Có |
-| Quá hạn thêm 1 ngày làm việc | Người phụ trách | Có | Có |
-| Phiếu hoàn thành, bị từ chối, bị hủy | Người tạo | Có | Có |
-| Được nhắc tên | Người được nhắc | Có | Có |
-| Bình luận mới | Người tạo, người theo dõi | Có | Không |
-| Một bước mở lần thứ 10 | Người phụ trách | Có | Không |
+| Sự việc | Người nhận |
+|---|---|
+| Có việc mới, phiếu bị trả lại, được chuyển việc | Người được giao |
+| Sắp hết hạn, quá hạn | Người được giao |
+| Quá hạn thêm 1 ngày làm việc; một bước mở lần thứ 10 | Người phụ trách |
+| Phiếu hoàn thành, bị từ chối, bị hủy | Người tạo |
+| Được nhắc tên | Người được nhắc |
+| Bình luận mới | Người tạo, người theo dõi |
 
-- Không báo cho chính người vừa thực hiện thao tác.
-- Mỗi người tắt được email công việc trong trang cá nhân; mặc định bật. Email tài khoản (mời, xác minh, đặt lại mật khẩu) không tắt được.
-- Email công việc chỉ gửi tới địa chỉ đã xác minh của người đang hoạt động. Nội dung gồm mã, tiêu đề phiếu, bước đang chờ và nút *Mở phiếu*; không kèm file hay dữ liệu form khác. Phải đăng nhập mới xử lý được, không duyệt thẳng từ email.
+Không báo cho chính người vừa thực hiện thao tác. Email tạm hoãn vì chưa có dịch vụ gửi **(Bạn chốt)**; danh sách sự việc này được dùng lại khi thêm email.
 
 ### 4.8 Ba mẫu có sẵn
 
@@ -295,7 +291,6 @@ flowchart LR
   Q --> F
   Q --> N[Tác vụ nền - NestJS]
   N --> PN[(schema notification)]
-  N --> M[Email qua SMTP]
   W --> N
 ```
 
@@ -303,19 +298,18 @@ flowchart LR
 |---|---|
 | Tài khoản | Công ty, người dùng, phòng ban, vai trò, lịch làm việc, đăng nhập, lời mời |
 | Quy trình | Mẫu, phiên bản, phiếu, việc, dữ liệu form, file, bình luận, lịch sử, quét thời hạn, báo cáo, Excel |
-| Tác vụ nền | Thông báo trong web, gửi email, tùy chọn nhận email, nhật ký gửi; là nơi thêm Zalo sau MVP |
+| Tác vụ nền | Thông báo trong web; là nơi thêm email và Zalo sau MVP |
 
 - Một máy chủ PostgreSQL, mỗi service một schema và một tài khoản riêng. Không service nào đọc schema của service khác.
 - Web là cửa duy nhất ra internet; nó chuyển tiếp lệnh đến các service trong mạng nội bộ.
 - TypeScript, monorepo pnpm, gói dùng chung cho kiểu dữ liệu sự kiện và API. Thư viện truy cập dữ liệu, giao diện và vẽ sơ đồ do người xây chọn (gợi ý React Flow cho sơ đồ).
-- Chạy bằng Docker Compose trên một máy chủ. Môi trường phát triển có kho file và hộp thư giả lập.
+- Chạy bằng Docker Compose trên một máy chủ. Môi trường phát triển có kho file giả lập.
 
 ### 6.3 Trao đổi giữa các service
 
 - Service ghi dữ liệu và sự kiện vào bảng *outbox* trong cùng giao dịch, rồi một tiến trình đẩy sang hàng đợi. Người nhận bỏ qua sự kiện đã xử lý theo mã sự kiện.
 - Service Quy trình giữ bản sao chỉ đọc của người dùng, phòng ban và lịch làm việc, cập nhật bằng sự kiện có số thứ tự phiên bản để bỏ bản cũ. Có lệnh đồng bộ lại toàn bộ. Nhờ vậy vẫn duyệt được khi service Tài khoản tạm dừng (trong thời gian phiên còn hạn).
-- Tác vụ nền nhận đủ dữ liệu trong sự kiện (người nhận, email và tình trạng xác minh, tiêu đề, đường dẫn), không gọi ngược lại.
-- Gửi email qua SMTP để đổi nhà cung cấp không phải sửa code. Email lỗi được thử lại và không ảnh hưởng đến việc duyệt. Mã trong email mời và đặt lại mật khẩu bị xóa khỏi dữ liệu sự kiện sau khi gửi.
+- Tác vụ nền nhận đủ dữ liệu trong sự kiện (người nhận, tiêu đề, đường dẫn), không gọi ngược lại.
 - Sự kiện hỏng sau 5 lần thử vào hàng lỗi, có ghi log và cách chạy lại.
 
 ### 6.4 Engine quy trình
@@ -330,9 +324,8 @@ flowchart LR
 ### 6.5 Bảo mật và dữ liệu
 
 - Mọi bảng nghiệp vụ có mã công ty và bật Row-Level Security của PostgreSQL. Mã công ty lấy từ phiên đăng nhập, không lấy từ dữ liệu gửi lên.
-- Đăng nhập email + mật khẩu (băm Argon2id), giới hạn số lần thử. Người đăng ký công ty phải xác minh email trước khi mời người khác; các phần còn lại dùng được ngay.
-- Mời người: gửi email chứa đường dẫn dùng một lần, hết hạn sau 7 ngày, thu hồi được. Quản trị cũng chép được một đường dẫn riêng để gửi qua Zalo; ai vào bằng đường dẫn chép tay thì cần xác minh email sau mới nhận email công việc.
-- Quên mật khẩu: tự yêu cầu qua email, đường dẫn hết hạn sau 1 giờ. Màn hình không tiết lộ email có tồn tại hay không.
+- Đăng nhập email + mật khẩu (băm Argon2id), giới hạn số lần thử. MVP không gửi email nên **chưa xác minh email**.
+- Mời người: Quản trị chép đường dẫn gắn với một email, dùng một lần, hết hạn sau 7 ngày, có thể thu hồi. Quên mật khẩu: Quản trị tạo đường dẫn đặt lại, hết hạn sau 24 giờ. Quản trị duy nhất quên mật khẩu thì người vận hành dùng lệnh trên máy chủ.
 - Phiên ngắn 15 phút kèm mã gia hạn trong cookie HttpOnly; khóa người dùng thì không gia hạn được nữa, và service Quy trình chặn ngay khi nhận sự kiện khóa.
 - File: tối đa 20MB, loại PDF, ảnh, Word, Excel; kiểm tra quyền rồi mới cấp đường dẫn tải 5 phút.
 - Lịch sử chỉ được thêm, tài khoản ứng dụng không có quyền sửa/xóa.
@@ -343,7 +336,6 @@ flowchart LR
 - **Engine**: bảng kịch bản cho điều kiện, nhiều nút nhiều hướng, vòng lặp, một người/tất cả, trả lại lồng nhau, trường quan trọng đổi/không đổi, thiếu người duyệt, người tạo là người duyệt.
 - **Kiểm tra sơ đồ**: nút chưa nối, khối không tới được, đường cụt, vòng lặp chỉ có điều kiện, trường điều kiện có thể chưa điền.
 - **Tích hợp**: hai người duyệt cùng lúc; gửi trùng; sự kiện đến trùng hoặc sai thứ tự; công ty A không đọc được dữ liệu công ty B ở API, file và Excel.
-- **Email**: máy chủ thư hỏng thì phiếu vẫn chạy và email được gửi lại; đúng người nhận; tôn trọng tùy chọn tắt; đường dẫn hết hạn hoặc đã dùng bị từ chối.
 - **Đầu cuối**: ba mẫu có sẵn chạy trọn vẹn trên màn hình điện thoại và máy tính.
 - **Người thật**: 2–3 người không rành kỹ thuật thử tạo quy trình, đo mốc 30 phút.
 
@@ -351,24 +343,24 @@ flowchart LR
 
 Mỗi mốc phải chạy được và xem được:
 
-1. **Khung**: 3 service + web chạy bằng một lệnh; luồng sự kiện giữa các service; đăng ký, đăng nhập, phòng ban, email mời/xác minh/đặt lại mật khẩu (hộp thư giả lập); cách ly công ty.
+1. **Khung**: 3 service + web chạy bằng một lệnh; luồng sự kiện giữa các service; đăng ký, đăng nhập, phòng ban, lời mời; cách ly công ty.
 2. **Chạy phiếu**: engine chạy trên sơ đồ và mẫu Thanh toán tạo sẵn bằng dữ liệu; tạo, duyệt, trả lại, file, lịch sử, trang chủ.
 3. **Tạo quy trình**: form, bảng vẽ kéo thả, kiểm tra lỗi, chạy thử, phát hành; đủ ba mẫu. Đây là mốc tốn công nhất.
-4. **Không để việc tắc**: thời hạn, thông báo trong web rồi đến email công việc, "Đang tắc ở đâu", khóa và bàn giao người dùng.
-5. **Sẵn sàng cho khách**: Excel, trang in, sao lưu, triển khai máy chủ, email thật với tên miền riêng (SPF, DKIM, DMARC), thử với người thật.
+4. **Không để việc tắc**: thời hạn, thông báo trong web, "Đang tắc ở đâu", khóa và bàn giao người dùng.
+5. **Sẵn sàng cho khách**: Excel, trang in, sao lưu, triển khai máy chủ, thử với người thật.
 
-Sau mốc 2 chỉ **trình diễn bằng dữ liệu mẫu**, có thể xóa làm lại. Khách chỉ nhập dữ liệu thật sau mốc 5, khi đã có máy chủ, email thật và sao lưu.
+Sau mốc 2 chỉ **trình diễn bằng dữ liệu mẫu**, có thể xóa làm lại. Khách chỉ nhập dữ liệu thật sau mốc 5, khi đã có máy chủ và sao lưu.
 
 ## 9. Để người xây quyết định
 
-Bố cục và màu sắc chi tiết, thư viện giao diện, ORM, cấu trúc thư mục trong từng service, tên sự kiện và API, nhà cung cấp máy chủ và email, câu chữ thông báo.
+Bố cục và màu sắc chi tiết, thư viện giao diện, ORM, cấu trúc thư mục trong từng service, tên sự kiện và API, nhà cung cấp máy chủ, câu chữ thông báo.
 
 ## 10. Rủi ro đã biết
 
 - Khách hàng giả định chưa được kiểm chứng. Nên trình diễn bản sau mốc 2 cho 2–3 doanh nghiệp để lấy ý kiến.
 - Bảng vẽ tự do khó dùng hơn với người không rành kỹ thuật, có thể không đạt mốc 30 phút. Giảm bằng mẫu, nút nối sẵn, báo lỗi và chạy thử; đo với người thật ở mốc 5.
 - Người thiết kế có thể vẽ đường khiến số tiền đổi mà không quay lại bước Duyệt. Hệ thống chạy đúng sơ đồ và ghi lịch sử, không tự thêm bước duyệt.
-- Email có thể vào thư rác hoặc không được đọc, nhất là với khách quen dùng Zalo. Thông báo trong web luôn là bản đầy đủ; Zalo là ưu tiên đầu tiên sau MVP.
+- Không có email nên ai không mở web sẽ không biết có việc mới. Email hoặc Zalo là ưu tiên đầu tiên sau MVP.
 - Chưa có các nhánh chạy song song độc lập. Chấp nhận trong MVP.
 - Một máy chủ là một điểm hỏng. Chấp nhận với vài khách đầu, bù bằng sao lưu.
 - Lưu dữ liệu cá nhân của nhân viên khách hàng: cần rà soát quy định pháp luật trước khi thu phí.
