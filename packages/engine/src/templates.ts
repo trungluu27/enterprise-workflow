@@ -51,7 +51,7 @@ class Builder {
     this.edges.push({ id: `${from}-${handle}`, from, handle, to });
   }
   over(id: string, fieldId: string, value: number, x: number, y: number, yes: string, no: string) {
-    const n: ConditionNode = { id, type: 'condition', name: 'Khoản lớn?', x, y, branches: [{ id: `${id}_lon`, fieldId, op: '>=', value }] };
+    const n: ConditionNode = { id, type: 'condition', name: 'Khoản lớn', x, y, branches: [{ id: `${id}_lon`, fieldId, op: '>=', value }] };
     this.nodes.push(n);
     this.link(id, yes, `${id}_lon`);
     this.link(id, no, 'else');

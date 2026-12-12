@@ -1,0 +1,73 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Be Vietnam Pro', system-ui, sans-serif;
+  --color-desk: #e8edf3;
+  --color-paper: #ffffff;
+  --color-line: #cdd6e1;
+  --color-ink: #1d2740;
+  --color-muted: #56627a;
+  --color-pen: #2a3f9d;
+  --color-pen-dark: #1f2f7a;
+  --color-pen-soft: #e6eafa;
+  --color-stamp: #bb2130;
+  --color-stamp-soft: #fbe9ea;
+  --color-done: #1c6b47;
+  --color-done-soft: #e2f2ea;
+  --color-wait: #8a5200;
+  --color-wait-soft: #fdf0d9;
+}
+
+@layer base {
+  html { background: var(--color-desk); color: var(--color-ink); font-family: var(--font-sans); -webkit-text-size-adjust: 100%; }
+  body { font-size: 15px; line-height: 1.5; }
+  h1 { font-size: 1.45rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; text-wrap: balance; }
+  h2 { font-size: 1.05rem; font-weight: 600; line-height: 1.35; }
+  button, [role='button'], select, summary { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-pen); outline-offset: 2px; }
+  ::placeholder { color: #8491a7; }
+  dialog::backdrop { background: rgb(29 39 64 / 0.45); }
+}
+
+@layer components {
+  .input {
+    @apply w-full min-h-11 rounded-md border border-line bg-paper px-3 py-2 text-base text-ink sm:text-[15px];
+  }
+  .input:hover { border-color: #a9b6c8; }
+  .input:focus { outline: 2px solid var(--color-pen); outline-offset: -1px; }
+  .input[aria-invalid='true'] { border-color: var(--color-stamp); }
+  .input:disabled { background: #f3f6fa; color: var(--color-muted); }
+  .sheet { @apply rounded-lg border border-line bg-paper; }
+  .link { @apply font-medium text-pen underline decoration-pen/30 underline-offset-2 hover:decoration-pen; }
+}
+
+/* Dải ô ký: điểm nhận diện của sản phẩm. Mỗi ô là một lần xử lý, ô viền đậm là người đang tới lượt. */
+.sign-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); border: 1px solid var(--color-line); border-radius: 8px; overflow: hidden; background: var(--color-paper); gap: 1px; }
+.sign-box { box-shadow: 0 0 0 1px var(--color-line); padding: 10px 12px 12px; min-height: 112px; display: flex; flex-direction: column; }
+.sign-box[data-tone='turn'] { background: var(--color-pen-soft); box-shadow: inset 0 0 0 2px var(--color-pen); }
+.sign-mark { font-weight: 600; font-size: 1.02rem; margin-top: auto; }
+.sign-mark[data-tone='done'] { color: var(--color-pen); }
+.sign-mark[data-tone='return'] { color: var(--color-wait); }
+.sign-mark[data-tone='reject'] { color: var(--color-stamp); }
+/* Điện thoại: mỗi ô gọn thành hai dòng, bên trái là bước và người, bên phải là kết quả và giờ. */
+@media (max-width: 640px) {
+  .sign-strip { grid-template-columns: 1fr; }
+  .sign-box { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 8px 12px; }
+  .sign-box > :nth-child(2) { grid-area: 2 / 2; text-align: right; }
+  .sign-box > .sign-mark { grid-area: 1 / 2; margin: 0; text-align: right; }
+}
+
+/* Sơ đồ */
+.react-flow { --xy-background-color: #f4f7fb; font-family: inherit; }
+.react-flow__handle { z-index: 2; width: 12px !important; height: 12px !important; background: var(--color-paper) !important; border: 2px solid var(--color-pen) !important; }
+.react-flow__handle.missing { border-color: var(--color-stamp) !important; background: var(--color-stamp-soft) !important; }
+.react-flow__edge-text { font-size: 12px; font-family: inherit; }
+
+@media print {
+  html { background: white; }
+  .no-print { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

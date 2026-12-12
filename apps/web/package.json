@@ -1,0 +1,22 @@
+{
+  "name": "@ew/web",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "next build", "start": "next start -p 4000" },
+  "dependencies": {
+    "@ew/contracts": "workspace:*",
+    "@ew/engine": "workspace:*",
+    "@fontsource/be-vietnam-pro": "^5.0.0",
+    "@tanstack/react-query": "^5.0.0",
+    "@xyflow/react": "^13.1.0",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.3.5"
+  }
+}
