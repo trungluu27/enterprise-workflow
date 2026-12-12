@@ -5,7 +5,7 @@ import { buildTemplate, defaultCalendar, type Definition, type TemplateKind } fr
 import { createApp, signAccess } from '@ew/platform';
 import { createTestDb, type TestDb } from '@ew/platform/testing';
 import { workflowModule } from '../src/app';
-import { applyIdentityEvent } from '../src/org';
+import { handleIdentityEvent } from '../src/handover';
 import { createStorage } from '../src/storage';
 
 export interface Person {
@@ -40,7 +40,7 @@ export class Harness {
   }
 
   event(tenantId: string, type: string, payload: unknown) {
-    return this.test.db.tenant(tenantId, (c) => applyIdentityEvent(c, { id: randomUUID(), type, tenantId, payload }));
+    return this.test.db.tenant(tenantId, (c) => handleIdentityEvent(c, { id: randomUUID(), type, tenantId, payload }));
   }
   async person(tenantId: string, name: string, role: Role = 'member', p: Partial<UserPayload> = {}): Promise<Person> {
     const payload: UserPayload = {

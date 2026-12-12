@@ -270,6 +270,21 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  services/worker:
+    dependencies:
+      '@ew/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@ew/platform':
+        specifier: workspace:*
+        version: link:../../packages/platform
+      '@nestjs/common':
+        specifier: ^12.6.3
+        version: 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   services/workflow:
     dependencies:
       '@aws-sdk/client-s3':

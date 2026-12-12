@@ -271,3 +271,31 @@ export function act(def: Definition, state: TicketState, action: Action, ctx: Co
     }
   }
 }
+
+/**
+ * Chuyển việc đang mở của người vừa bị khóa sang người nhận thay (hoặc người dự phòng nếu người nhận chính là người tạo phiếu).
+ * Trả về null khi không có ai nhận được; việc giữ nguyên để Quản trị xử lý.
+ */
+export function handover(def: Definition, state: TicketState, from: string, ctx: Context): Result | null {
+  const turn = new Turn(def, state, ctx);
+  const s = turn.state;
+  const index = s.slots.findIndex((x) => x.userId === from && x.status === 'open');
+  if (index < 0 || !s.nodeId) return null;
+  const n = turn.node(s.nodeId);
+  const to = isStep(n) ? pickAssignees(def, { ...n, assignee: { kind: 'users', userIds: [from] } }, ctx).userIds[0] : substituteOf(ctx, from);
+  if (!to || to === from) return null;
+
+  const existing = s.slots.find((x) => x.userId === to);
+  s.slots.splice(index, 1);
+  let assigned = !existing;
+  if (!existing) s.slots.splice(index, 0, { userId: to, status: 'open' });
+  else if (!s.slots.some((x) => x.status === 'open')) {
+    // Người nhận đã đồng ý trước đó: phải xác nhận lại thay cho phần của người bị khóa.
+    Object.assign(existing, { status: 'open', snapshot: undefined });
+    assigned = true;
+  }
+  const [name, kind, due] = isStep(n) ? [n.name, n.type, n.due] as const : ['Bổ sung', 'supplement', SUPPLEMENT_DUE] as const;
+  if (assigned) turn.opened = { nodeId: n.id, name, kind, userIds: [to], due, count: s.openCounts[n.id] ?? 1 };
+  turn.history.push({ type: 'reassigned', nodeId: n.id, nodeName: name, details: { from, to, locked: true } });
+  return turn.result;
+}

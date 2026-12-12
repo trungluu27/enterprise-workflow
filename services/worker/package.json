@@ -1,0 +1,6 @@
+{
+  "name": "@ew/worker",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@ew/contracts": "workspace:*", "@ew/platform": "workspace:*", "@nestjs/common": "^12.6.3", "zod": "^4.6.7" }
+}

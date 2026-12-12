@@ -9,6 +9,7 @@
     "infra": "docker compose --env-file .env -f infra/compose.dev.yml up -d --wait",
     "migrate": "tsx --env-file=.env scripts/migrate.ts",
     "dev": "node scripts/dev.mjs",
+    "ops": "tsx --env-file=.env scripts/ops.ts",
     "typecheck": "node scripts/typecheck.mjs",
     "test": "vitest run --project unit",
     "test:int": "vitest run --project int",
