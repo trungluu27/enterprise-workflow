@@ -129,7 +129,7 @@ function Bell() {
   const router = useRouter();
   const { open, setOpen, ref } = usePopover();
   const unread = useQuery({ queryKey: ['unread'], queryFn: () => api<{ count: number }>('worker', '/notifications/unread'), refetchInterval: 30_000, refetchOnWindowFocus: 'always' });
-  const list = useQuery({ queryKey: ['notifications'], queryFn: () => api<{ items: Notification[] }>('worker', '/notifications'), enabled: open, staleTime: 0 });
+  const list = useQuery({ queryKey: ['notifications'], queryFn: () => api<{ items: Notification[] }>('worker', '/notifications'), enabled: open, staleTime: 0, refetchInterval: 10_000 });
   const count = unread.data?.count ?? 0;
 
   // Có thông báo mới thường đồng nghĩa có việc mới: làm mới các danh sách đang mở.

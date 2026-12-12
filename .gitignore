@@ -8,3 +8,6 @@ playwright-report/
 next-env.d.ts
 backups/
 *.log
+apps/web/AGENTS.md
+apps/web/CLAUDE.md
+.env.prod

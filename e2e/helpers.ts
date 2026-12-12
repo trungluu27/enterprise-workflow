@@ -37,7 +37,7 @@ export async function join(browser: Browser, admin: Page, name: string, p: objec
     const r = await call(admin, '/identity/users', { name, email: `${unique()}@thu.vn`, role: 'member', ...p });
     return r as { user: { id: string }; token: string };
   })();
-  const context = await browser.newContext({ viewport: admin.viewportSize() });
+  const context = await browser.newContext({ viewport: admin.viewportSize(), ignoreHTTPSErrors: true });
   const page = await context.newPage();
   await page.goto(`${new URL(admin.url()).origin}/moi/${token}`);
   await page.locator('input[name=password]').fill(PASS);
