@@ -106,6 +106,7 @@ export const httpProviders = [
 export async function createApp(module: Type | object) {
   const app = await NestFactory.create<NestExpressApplication>(module as Type, { logger: ['error', 'warn'] });
   app.useBodyParser('json', { limit: '2mb' });
+  app.useBodyParser('raw', { type: 'application/octet-stream', limit: '20mb' });
   app.enableShutdownHooks();
   (app.getHttpAdapter().getInstance() as { get: Function }).get('/health', (_: Request, res: Response) => res.json({ ok: true }));
   return app;
