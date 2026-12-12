@@ -104,7 +104,7 @@ function Settings({ d, onClose }: { d: ReportDepartment; onClose: () => void }) 
   const save = useMutation({
     mutationFn: () => api('workflow', `/work-reports/settings/${d.id}`, { method: 'PUT', body: s }),
     onSuccess: () => {
-      toast(s.enabled ? 'Đã lưu. Báo cáo kỳ này được tạo trong khoảng nửa phút.' : 'Đã tắt báo cáo');
+      toast(s.enabled ? 'Đã lưu. Báo cáo kỳ này hiện ra sau khoảng nửa phút.' : 'Đã tắt báo cáo');
       client.invalidateQueries({ queryKey: ['report-departments'] });
       setTimeout(() => client.invalidateQueries({ queryKey: ['team-reports'] }), 32_000);
       onClose();
@@ -145,35 +145,56 @@ function ReportForm({ r }: { r: WorkReport }) {
   const client = useQueryClient();
   const router = useRouter();
   const toast = useToast();
-  const [v, setV] = useState({ done: r.done, blocked: r.blocked, plan: r.plan, excluded: r.excluded });
+  const again = r.status === 'submitted';
+  // Sửa báo cáo đã nộp thì không tự lưu lên máy chủ, vì trưởng phòng sẽ thấy bản dở dang; giữ tạm trên máy này.
+  const keep = `bao-cao:${r.id}`;
+  const [v, setV] = useState(() => {
+    const now = { done: r.done, blocked: r.blocked, plan: r.plan, excluded: r.excluded };
+    const held = again ? sessionStorage.getItem(keep) : null;
+    return held ? { ...now, ...(JSON.parse(held) as typeof now) } : now;
+  });
+  const [restored] = useState(() => again && sessionStorage.getItem(keep) !== null);
+  useEffect(() => {
+    if (again && v !== stored.current) sessionStorage.setItem(keep, JSON.stringify(v));
+  }, [again, keep, v]);
   const latest = useRef(v);
   latest.current = v;
   const stored = useRef(v);
   const finished = useRef(false);
-  const [saved, setSaved] = useState(true);
-  const again = r.status === 'submitted';
+  const [status, setStatus] = useState<'saved' | 'saving' | 'failed'>('saved');
   const save = useCallback(async () => {
     const now = latest.current;
     if (again || finished.current || now === stored.current) return;
-    await trackSave(r.id, api('workflow', `/work-reports/${r.id}/draft`, { method: 'PUT', body: now }));
-    stored.current = now;
-    if (latest.current === now) setSaved(true);
+    try {
+      await trackSave(r.id, api('workflow', `/work-reports/${r.id}/draft`, { method: 'PUT', body: now }));
+      stored.current = now;
+      if (latest.current === now) setStatus('saved');
+    } catch (e) {
+      setStatus('failed');
+      throw e;
+    }
   }, [again, r.id]);
   useEffect(() => {
     if (v === stored.current || again) return;
-    setSaved(false);
+    setStatus('saving');
     const timer = setTimeout(() => save().catch(() => {}), 800);
     return () => clearTimeout(timer);
   }, [again, save, v]);
+  useEffect(() => {
+    if (status !== 'failed') return;
+    const timer = setInterval(() => save().catch(() => {}), 10_000);
+    return () => clearInterval(timer);
+  }, [save, status]);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => !finished.current && latest.current !== stored.current && e.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => { window.removeEventListener('beforeunload', warn); save().catch(() => {}); };
   }, [save]);
   const submit = useMutation({
-    mutationFn: () => savesSettled(r.id).then(() => api('workflow', `/work-reports/${r.id}/submit`, { method: 'POST', body: v })),
+    mutationFn: () => savesSettled(r.id).then(() => api('workflow', `/work-reports/${r.id}/submit`, { method: 'POST', body: { ...v, shown: r.items.map((i) => i.ticketId) } })),
     onSuccess: () => {
       finished.current = true;
+      sessionStorage.removeItem(keep);
       toast('Đã nộp báo cáo');
       for (const k of ['my-reports', 'work-report', 'team-reports', 'home']) client.invalidateQueries({ queryKey: [k] });
       router.push('/bao-cao');
@@ -192,8 +213,8 @@ function ReportForm({ r }: { r: WorkReport }) {
       {area('done', r.items.length ? 'Việc khác đã làm' : 'Đã làm', undefined, 5)}
       {area('blocked', 'Đang vướng', 'Cần ai giúp gì thì ghi ở đây.', 3)}
       {area('plan', 'Kế hoạch tiếp theo', undefined, 3)}
-      <ErrorNote error={submit.error ? errorText(submit.error) : null} />
-      <div className="flex flex-wrap items-center gap-3"><Button type="submit" tone="primary" busy={submit.isPending}>{again ? 'Nộp lại' : 'Nộp báo cáo'}</Button><span className="text-sm text-muted" aria-live="polite">{again ? 'Sửa được tới hạn nộp. Bấm Nộp lại để lưu.' : saved ? 'Tự lưu nháp khi bạn gõ.' : 'Đang lưu nháp'}</span></div>
+      <ErrorNote error={submit.error ? errorText(submit.error) : status === 'failed' ? 'Chưa lưu được bản nháp. Hệ thống sẽ tự thử lại, đừng đóng trang này.' : null} />
+      <div className="flex flex-wrap items-center gap-3"><Button type="submit" tone="primary" busy={submit.isPending}>{again ? 'Nộp lại' : 'Nộp báo cáo'}</Button><span className="text-sm text-muted" aria-live="polite">{again ? (restored ? 'Đã khôi phục phần bạn sửa dở. Bấm Nộp lại để lưu.' : 'Sửa được tới hạn nộp. Bấm Nộp lại để lưu.') : { saved: 'Tự lưu nháp khi bạn gõ.', saving: 'Đang lưu nháp', failed: '' }[status]}</span></div>
     </form>
   );
 }

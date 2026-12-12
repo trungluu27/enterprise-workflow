@@ -54,7 +54,7 @@ export interface IdentityEvents {
 export type NotificationType =
   | 'task_assigned' | 'returned' | 'reassigned' | 'due_soon' | 'overdue' | 'escalated' | 'reopened_often'
   | 'completed' | 'rejected' | 'cancelled' | 'mentioned' | 'commented'
-  | 'report_due' | 'report_missed' | 'report_missing';
+  | 'delegated' | 'delegation_ended' | 'report_due' | 'report_missed' | 'report_missing';
 export interface NotifyPayload {
   type: NotificationType;
   userIds: string[];

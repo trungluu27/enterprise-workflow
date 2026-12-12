@@ -16,6 +16,8 @@ Ngày 12/12/2026. Bổ sung cho [thiết kế MVP](2026-12-12-workflow-mvp-desig
 - Bật theo phòng ban: nộp hằng ngày hoặc hằng tuần, có giờ hạn nộp (và thứ trong tuần). Quản trị hoặc trưởng phòng cài.
 - Người nộp: mọi người đang hoạt động trong phòng, trừ trưởng phòng.
 - Hệ thống tự tạo báo cáo vào ngày làm việc; ngày nghỉ thì bỏ qua. Hạn của báo cáo tuần rơi vào ngày nghỉ thì lùi về ngày làm việc liền trước.
+- Kỳ báo cáo tính từ hạn trước tới hạn này, nên hạn sáng thứ Hai là báo cáo cho tuần vừa qua. Việc làm sau khi đã nộp được tính vào kỳ sau.
+- Đổi giờ hạn thì dời hạn cho cả phòng. Tắt báo cáo hoặc đổi ngày/tuần thì đóng báo cáo đang mở, giữ chữ đã viết và không nhắc. Người chuyển phòng giữa kỳ mang báo cáo chưa nộp sang phòng mới; người lên trưởng phòng thì thôi nợ.
 - Nội dung: *đã làm, đang vướng, kế hoạch tiếp theo*. Phiếu đã xử lý trong kỳ được điền sẵn; người nộp bỏ bớt được, vì trưởng phòng có thể không có quyền xem phiếu đó.
 - Tự lưu nháp. Sửa được tới hạn nộp. Quá hạn vẫn nộp được và ghi *nộp muộn*; nộp rồi mà đã quá hạn thì không sửa nữa.
 - Nhắc trước hạn 1 giờ. Tới hạn báo người chưa nộp, và báo trưởng phòng một tin gộp.
@@ -32,6 +34,8 @@ Ngày 12/12/2026. Bổ sung cho [thiết kế MVP](2026-12-12-workflow-mvp-desig
 
 - Mỗi người chọn một người nhận ủy quyền, từ ngày đến ngày. Quản trị tạo hộ được. Các khoảng của một người không chồng nhau.
 - Người được ủy quyền **xử lý thay**; việc vẫn thuộc người vắng. Nhờ vậy việc đang chờ cũng được xử lý, người vắng vẫn tự duyệt được, và hết hạn là tự trở lại bình thường.
+- Người nhận ủy quyền được báo khi được chọn và khi bị hủy. Người nhận bị khóa thì ủy quyền tự hủy, báo người vắng và Quản trị.
+- Quy tắc một người không thành hai chữ ký áp dụng cả khi đổi người xử lý, khóa người và gửi lại phiếu.
 - Không làm thay khi: là người tạo phiếu ở bước Duyệt; hoặc cũng được giao trong chính bước đó (một người không thể thành hai chữ ký). Không ủy quyền tiếp cho người thứ ba. Việc *Bổ sung* không ủy quyền.
 - Thông báo việc mới và nhắc hạn gửi cho cả hai. Lịch sử và bản in ghi "X thay Y".
 

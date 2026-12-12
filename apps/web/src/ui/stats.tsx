@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import type { StatsSummary, TemplateInfo } from '@/lib/types';
+import type { StatsSummary } from '@/lib/types';
 import { Button, cx, Empty, ErrorNote, Loading, PageHead } from './kit';
 
 const SENT = '#3d55c4';
@@ -24,7 +24,6 @@ export function StatsPage() {
   const [to, setTo] = useState(today);
   const [templateId, setTemplate] = useState('');
   const [by, setBy] = useState<'person' | 'department'>('person');
-  const templates = useQuery({ queryKey: ['templates'], queryFn: () => api<TemplateInfo[]>('workflow', '/templates'), enabled: me.role !== 'member' });
   const q = useQuery({
     queryKey: ['stats', from, to, templateId],
     queryFn: () => api<StatsSummary>('workflow', `/reports/summary?from=${from}&to=${to}${templateId ? `&templateId=${templateId}` : ''}`),
@@ -64,8 +63,8 @@ export function StatsPage() {
         </div>
         <label className="text-sm">Từ ngày<input type="date" className="input mt-0.5" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="text-sm">Đến ngày<input type="date" className="input mt-0.5" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></label>
-        {me.role !== 'member' && (
-          <label className="text-sm">Quy trình<select className="input mt-0.5" value={templateId} onChange={(e) => setTemplate(e.target.value)}><option value="">Mọi quy trình</option>{templates.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+        {!!s?.templates.length && (
+          <label className="text-sm">Quy trình<select className="input mt-0.5" value={templateId} onChange={(e) => setTemplate(e.target.value)}><option value="">Mọi quy trình</option>{s.templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         )}
       </div>
       <ErrorNote error={q.error} action={<Button small onClick={() => q.refetch()}>Thử lại</Button>} />

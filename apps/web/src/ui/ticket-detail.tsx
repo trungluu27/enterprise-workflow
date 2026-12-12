@@ -21,9 +21,10 @@ export function TicketPage({ id }: { id: string }) {
     if (q.data) document.title = q.data.code ? `${q.data.code} ${q.data.title}` : q.data.title;
   }, [q.data]);
   if (q.isLoading) return <Loading />;
-  if (!q.data) {
-    const gone = q.error instanceof ApiError && q.error.status === 404;
-    return <ErrorNote error={gone ? 'Không tìm thấy phiếu, hoặc bạn không được xem phiếu này.' : q.error} action={!gone && <Button small onClick={() => q.refetch()}>Thử lại</Button>} />;
+  const gone = q.error instanceof ApiError && q.error.status === 404;
+  // Đang xử lý thay mà người vắng làm trước thì không còn xem được phiếu, dù bản cũ vẫn còn trong bộ nhớ.
+  if (!q.data || gone) {
+    return <ErrorNote error={gone ? 'Không tìm thấy phiếu, hoặc bạn không còn được xem phiếu này. Nếu bạn đang xử lý thay, có thể người kia đã tự xử lý.' : q.error} action={!gone && <Button small onClick={() => q.refetch()}>Thử lại</Button>} />;
   }
   // Form nháp chép dữ liệu một lần lúc mở, nên phải chờ bản vừa tải chứ không dùng bản còn trong bộ nhớ.
   if (q.data.status === 'draft' && !q.isFetchedAfterMount) return q.error ? <ErrorNote error={q.error} /> : <Loading />;

@@ -123,7 +123,8 @@ class Turn {
       throw new EngineError('NO_ASSIGNEE', `Bước "${n.name}" không tìm được người xử lý phù hợp. Hãy nhờ Quản trị kiểm tra.`);
     }
     if (replaced) this.history.push({ type: 'replaced', nodeId: n.id, nodeName: n.name, details: { userIds, reason: replaced } });
-    const kept = resume ? (this.state.partials[n.id] ?? []).filter((s) => !this.changedSince(s.snapshot ?? {}).length) : [];
+    // Kết quả ký thay chỉ giữ khi người ký thay không phải cũng đang được giao ở bước này.
+    const kept = resume ? (this.state.partials[n.id] ?? []).filter((s) => !(s.by && userIds.includes(s.by)) && !this.changedSince(s.snapshot ?? {}).length) : [];
     let slots: Slot[] = userIds.map((userId) => kept.find((s) => s.userId === userId) ?? { userId, status: 'open' });
     // Không bao giờ tự qua bước: nếu không còn ai phải bấm thì mọi người làm lại.
     if (!slots.some((s) => s.status === 'open')) slots = userIds.map((userId) => ({ userId, status: 'open' }));
@@ -155,6 +156,9 @@ class Turn {
     this.advance(this.target(nodeId, handle), keep);
   }
 }
+
+/** Người này đã có phần trong bước đang mở: được giao, hoặc đã ký thay người khác. */
+const tookPart = (slots: Slot[], userId: string) => slots.some((x) => x.status !== 'closed' && (x.userId === userId || (x.by === userId && x.status === 'done')));
 
 /** Đi theo bảng thay thế tới người đang dùng được. */
 export function substituteOf(ctx: Context, userId: string): string {
@@ -222,7 +226,7 @@ export function act(def: Definition, state: TicketState, action: Action, ctx: Co
       const to = ctx.org.users.find((u) => u.id === action.to);
       if (!to || to.status === 'locked') throw new EngineError('NOT_ALLOWED', 'Không giao được cho người này.');
       if (n.type === 'approve' && to.id === ctx.creatorId) throw new EngineError('NOT_ALLOWED', 'Người tạo không thể tự duyệt phiếu của mình.');
-      if (s.slots.some((x) => x.userId === to.id && x.status !== 'closed')) throw new EngineError('NOT_ALLOWED', 'Người này đã có trong bước.');
+      if (tookPart(s.slots, to.id)) throw new EngineError('NOT_ALLOWED', 'Người này đã có phần trong bước, kể cả khi xử lý thay người khác.');
       slot.userId = to.id;
       turn.opened = { nodeId: n.id, name: n.name, kind: n.type, userIds: [to.id], due: n.due, count: s.openCounts[n.id] ?? 1 };
       turn.history.push({ type: 'reassigned', userId: action.userId, nodeId: n.id, nodeName: n.name, details: { from: action.from, to: to.id } });
@@ -243,9 +247,9 @@ export function act(def: Definition, state: TicketState, action: Action, ctx: Co
       if (!isStep(n) || !button) throw new EngineError('NOT_ALLOWED', 'Nút này không có ở bước hiện tại.');
       if (action.by) {
         if (n.type === 'approve' && action.by === ctx.creatorId) throw new EngineError('NOT_ALLOWED', 'Người tạo không thể duyệt thay cho phiếu của mình.');
-        if (s.slots.some((x) => x.userId === action.by || (x.by === action.by && x.status === 'done'))) {
-          throw new EngineError('NOT_ALLOWED', 'Bạn đã có phần trong bước này nên không làm thay người khác được.');
-        }
+        if (tookPart(s.slots, action.by)) throw new EngineError('NOT_ALLOWED', 'Bạn đã có phần trong bước này nên không làm thay người khác được.');
+      } else if (s.slots.some((x) => x.by === action.userId && x.status === 'done')) {
+        throw new EngineError('NOT_ALLOWED', 'Bạn đã xử lý thay người khác ở bước này nên không xử lý thêm được.');
       }
       const entry = {
         userId: action.by ?? action.userId, nodeId: n.id, nodeName: n.name, button: button.label,
@@ -300,16 +304,21 @@ export function handover(def: Definition, state: TicketState, from: string, ctx:
   const index = s.slots.findIndex((x) => x.userId === from && x.status === 'open');
   if (index < 0 || !s.nodeId) return null;
   const n = turn.node(s.nodeId);
-  const to = isStep(n) ? pickAssignees(def, { ...n, assignee: { kind: 'users', userIds: [from] } }, ctx).userIds[0] : substituteOf(ctx, from);
+  // Người đã ký thay trong bước này không nhận thêm phần nữa, trừ khi không còn ai khác.
+  const signedFor = s.slots.flatMap((x) => (x.status === 'done' && x.by ? [x.by] : []));
+  const find = (exclude: string[]) => (isStep(n) ? pickAssignees(def, { ...n, assignee: { kind: 'users', userIds: [from] } }, ctx, exclude).userIds[0] : substituteOf(ctx, from));
+  const to = find(signedFor) ?? find([]);
   if (!to || to === from) return null;
 
-  const existing = s.slots.find((x) => x.userId === to);
   s.slots.splice(index, 1);
+  // Không còn ai khác: mở lại phần họ đã ký thay để một người không thành hai chữ ký.
+  for (const x of s.slots) if (x.by === to && x.status === 'done') Object.assign(x, { status: 'open', by: undefined, snapshot: undefined });
+  const existing = s.slots.find((x) => x.userId === to);
   let assigned = !existing;
   if (!existing) s.slots.splice(index, 0, { userId: to, status: 'open' });
   else if (!s.slots.some((x) => x.status === 'open')) {
     // Người nhận đã đồng ý trước đó: phải xác nhận lại thay cho phần của người bị khóa.
-    Object.assign(existing, { status: 'open', snapshot: undefined });
+    Object.assign(existing, { status: 'open', by: undefined, snapshot: undefined });
     assigned = true;
   }
   const [name, kind, due] = isStep(n) ? [n.name, n.type, n.due] as const : ['Bổ sung', 'supplement', SUPPLEMENT_DUE] as const;

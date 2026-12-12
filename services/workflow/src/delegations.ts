@@ -1,8 +1,10 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post } from '@nestjs/common';
-import { isDate, shiftDate, vnDate } from '@ew/engine';
+import { formatDate, isDate, shiftDate, vnDate } from '@ew/engine';
 import { conflict, CurrentUser, Db, forbidden, idOf, invalid, notFound, parse, type AuthUser } from '@ew/platform';
 import { z } from 'zod';
-import { asActor } from './org';
+import { asActor, notify } from './org';
+
+export const NO_TICKET = { ticketId: null, ticketCode: null, link: '/tai-khoan' } as const;
 
 const day = z.string().refine(isDate, 'Ngày không hợp lệ.');
 const view = (d: any) => ({ id: d.id, userId: d.user_id, delegateId: d.delegate_id, startsOn: d.starts_on, endsOn: d.ends_on });
@@ -43,6 +45,9 @@ export class DelegationsController {
         'INSERT INTO delegations (tenant_id, user_id, delegate_id, starts_on, ends_on, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
         [me.tenantId, userId, b.delegateId, b.startsOn, b.endsOn, me.id],
       );
+      const who = (await c.query('SELECT name FROM org_users WHERE id = $1', [userId])).rows[0].name;
+      const time = b.startsOn === b.endsOn ? `ngày ${formatDate(b.startsOn)}` : `từ ${formatDate(b.startsOn)} đến ${formatDate(b.endsOn)}`;
+      await notify(c, me.tenantId, { ...NO_TICKET, type: 'delegated', userIds: [b.delegateId], title: `Ủy quyền ${time}`, body: `${who} nhờ bạn xử lý thay công việc` }, me.id);
       return view(rows[0]);
     });
   }
@@ -51,8 +56,9 @@ export class DelegationsController {
   @Post(':id/cancel')
   cancel(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return asActor(this.db, user, async (c, me) => {
-      const done = await c.query('UPDATE delegations SET cancelled_at = now() WHERE id = $1 AND cancelled_at IS NULL AND (user_id = $2 OR $3)', [idOf(id, 'ủy quyền'), me.id, me.role === 'admin']);
+      const done = await c.query('UPDATE delegations d SET cancelled_at = now() FROM org_users u WHERE d.id = $1 AND d.cancelled_at IS NULL AND (d.user_id = $2 OR $3) AND u.id = d.user_id RETURNING d.delegate_id, u.name', [idOf(id, 'ủy quyền'), me.id, me.role === 'admin']);
       if (!done.rowCount) throw notFound('ủy quyền');
+      await notify(c, me.tenantId, { ...NO_TICKET, type: 'delegation_ended', userIds: [done.rows[0].delegate_id], title: 'Ủy quyền đã hủy', body: `Bạn không còn xử lý thay ${done.rows[0].name}` }, me.id);
       return { ok: true };
     });
   }

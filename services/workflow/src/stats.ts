@@ -1,5 +1,5 @@
 import { Controller, Get, Inject, Query } from '@nestjs/common';
-import { isDate, shiftDate, vnDate, vnTime, workingMinutes } from '@ew/engine';
+import { isDate, shiftDate, vnDate, vnTime, workingClock, workingMinutes } from '@ew/engine';
 import { CurrentUser, Db, invalid, parse, type AuthUser } from '@ew/platform';
 import { z } from 'zod';
 import { asActor, loadCalendar } from './org';
@@ -53,8 +53,10 @@ export class StatsController {
          WHERE k.status = 'done' AND k.closed_at >= $5 AND k.closed_at < $6 AND ${scope('coalesce(k.done_by, k.user_id)')}`,
         [...args, ...range],
       );
+      const since = (rows: any[], key: string) => rows.reduce((min: Date, r) => (r[key] < min ? r[key] : min), range[0]!);
+      const clock = workingClock(cal, since(closed.rows, 'opened_at'), range[1]!);
       for (const r of closed.rows) {
-        const minutes = workingMinutes(cal, r.opened_at, r.closed_at);
+        const minutes = clock(r.opened_at, r.closed_at);
         for (const x of [tally(people, r.person as string), ...(r.kind === 'supplement' ? [] : [step(r)])]) {
           x.done++;
           x.minutes += minutes;
@@ -96,6 +98,7 @@ export class StatsController {
       for (let d = q.from; d <= q.to; d = shiftDate(d, 1)) if (!trend.has(bucket(d))) trend.set(bucket(d), { submitted: 0, completed: 0 });
       const count = { submitted: 0, completed: 0, rejected: 0, cancelled: 0 };
       let minutes = 0;
+      const ticketClock = workingClock(cal, since(tickets, 'submitted_at'), range[1]!);
       for (const t of tickets) {
         if (inRange(t.submitted_at)) {
           count.submitted++;
@@ -105,13 +108,19 @@ export class StatsController {
         count[t.status as 'completed' | 'rejected' | 'cancelled']++;
         if (t.status !== 'completed') continue;
         trend.get(bucket(vnDate(t.finished_at)))!.completed++;
-        minutes += workingMinutes(cal, t.submitted_at, t.finished_at);
+        minutes += ticketClock(t.submitted_at, t.finished_at);
       }
 
+      const templates = await c.query(
+        `SELECT tp.id, tp.name FROM templates tp WHERE $1 OR tp.owner_id = $2
+           OR EXISTS (SELECT 1 FROM tickets t JOIN tasks k ON k.ticket_id = t.id WHERE t.template_id = tp.id AND (k.user_id = ANY($3) OR k.done_by = ANY($3))) ORDER BY tp.name`,
+        args.slice(0, 3),
+      );
       const sorted = <T extends { done: number; open: number }>(rows: T[]) => rows.sort((a, b) => b.done - a.done || b.open - a.open);
       return {
         tickets: { ...count, avgMinutes: count.completed ? Math.round(minutes / count.completed) : null },
         weekly,
+        templates: templates.rows,
         trend: [...trend].map(([date, v]) => ({ date, ...v })),
         people: sorted([...people].map(([userId, t]) => ({ userId, ...t.view }))),
         steps: [...steps].map(([key, t]) => ({ key, templateName: t.templateName!, name: t.name!, ...t.view })).sort((a, b) => (b.avgMinutes ?? -1) - (a.avgMinutes ?? -1)),

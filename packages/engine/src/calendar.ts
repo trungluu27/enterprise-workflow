@@ -74,6 +74,27 @@ export function workingMinutes(cal: Calendar, from: Date, to: Date): number {
   return Math.round(total);
 }
 
+/** Như workingMinutes nhưng tính sẵn tổng theo ngày, để thống kê hàng chục nghìn việc không làm đứng máy chủ. */
+export function workingClock(cal: Calendar, from: Date, to: Date): (a: Date, b: Date) => number {
+  const first = Math.floor((from.getTime() / MIN + OFFSET) / DAY);
+  const last = Math.floor((to.getTime() / MIN + OFFSET) / DAY) + 1;
+  const works: boolean[] = [];
+  const before = [0];
+  for (let day = first; day <= last; day++) {
+    works.push(isWorkingDay(cal, new Date(day * DAY * MIN).toISOString().slice(0, 10)));
+    before.push(before.at(-1)! + (works.at(-1) ? dayLength(cal) : 0));
+  }
+  const hours = shifts(cal);
+  const passed = (at: Date) => {
+    const local = at.getTime() / MIN + OFFSET;
+    const i = Math.min(Math.max(Math.floor(local / DAY) - first, 0), works.length - 1);
+    if (!works[i]) return before[i]!;
+    const minute = local - (first + i) * DAY;
+    return before[i]! + hours.reduce((n, [s, e]) => n + Math.max(0, Math.min(minute, e) - s), 0);
+  };
+  return (a, b) => Math.max(0, Math.round(passed(b) - passed(a)));
+}
+
 /** Mốc nhắc khi còn 25% thời hạn, mốc hết hạn, mốc báo người phụ trách (quá hạn thêm 1 ngày làm việc). */
 export function reminderTimes(cal: Calendar, openedAt: Date, due: Duration) {
   const total = toMinutes(cal, due);

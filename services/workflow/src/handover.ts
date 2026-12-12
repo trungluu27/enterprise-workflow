@@ -1,7 +1,8 @@
 import type { UserLockedPayload } from '@ew/contracts';
 import { handover, type Definition } from '@ew/engine';
 import type { Db, DomainEvent, Tx } from '@ew/platform';
-import { applyIdentityEvent, loadOrg, orgLock } from './org';
+import { NO_TICKET } from './delegations';
+import { applyIdentityEvent, loadOrg, notify, orgLock } from './org';
 import { applyResult, type TicketRow } from './tickets';
 
 /** Điểm nhận mọi sự kiện từ service Tài khoản. */
@@ -43,7 +44,25 @@ async function lockUser(c: Tx, tenantId: string, p: UserLockedPayload) {
     );
   }
 
+  await endDelegations(c, tenantId, p.userId);
   await moveOpenTasks(c, p.userId);
+}
+
+/** Người bị khóa không nhận ủy quyền được nữa. Báo người vắng để họ chọn người khác, không tự chuyển cho người thứ ba. */
+async function endDelegations(c: Tx, tenantId: string, userId: string) {
+  const { rows } = await c.query(
+    "UPDATE delegations SET cancelled_at = now() WHERE cancelled_at IS NULL AND ends_on >= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND (user_id = $1 OR delegate_id = $1) RETURNING user_id, delegate_id",
+    [userId],
+  );
+  const name = (await c.query('SELECT name FROM org_users WHERE id = $1', [userId])).rows[0]?.name ?? 'Người này';
+  const admins = (await c.query("SELECT id FROM org_users WHERE role = 'admin' AND status = 'active'")).rows.map((r) => r.id as string);
+  for (const d of rows) {
+    if (d.delegate_id !== userId) continue;
+    const away = (await c.query('SELECT name FROM org_users WHERE id = $1', [d.user_id])).rows[0]?.name;
+    const base = { ...NO_TICKET, type: 'delegation_ended', title: 'Ủy quyền đã hủy' } as const;
+    await notify(c, tenantId, { ...base, userIds: [d.user_id], body: `${name} đã bị khóa, hãy chọn người khác xử lý thay bạn` });
+    await notify(c, tenantId, { ...base, userIds: admins, body: `${away} đang vắng nhưng người xử lý thay là ${name} đã bị khóa` }, d.user_id);
+  }
 }
 
 async function moveOpenTasks(c: Tx, userId: string) {

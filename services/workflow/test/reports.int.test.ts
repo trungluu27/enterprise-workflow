@@ -35,7 +35,9 @@ describe('ủy quyền', () => {
     await delegate(co, co.manager, co.other);
     const taskId = (await h.detail(co.other, id)).body.myTask.id;
     expect((await h.press(co.manager, id, 'Đồng ý')).status).toBe(200);
-    expect((await h.call(co.other, 'POST', `/tickets/${id}/act`, { taskId, buttonId: 'quan_ly_tiep' })).status).not.toBe(200);
+    const late = await h.call(co.other, 'POST', `/tickets/${id}/act`, { taskId, buttonId: 'quan_ly_tiep' });
+    expect([late.status, late.body.code]).toEqual([409, 'ALREADY_HANDLED']);
+    expect(late.body.message).toContain('Quản lý');
   });
   it('chưa tới ngày, hết hạn hoặc đã hủy thì không làm thay được', async () => {
     const co = await h.company();
@@ -77,7 +79,26 @@ describe('ủy quyền', () => {
     await set(co, "UPDATE tasks SET remind_at = now() - interval '1 minute', due_at = now() + interval '1 hour', escalate_at = now() + interval '1 day'");
     await scanDeadlines(h.test.db);
     const sent = (await h.events('notify', co.id)).filter((e) => ['task_assigned', 'due_soon'].includes(e.type));
-    expect(sent.map((e) => [...e.userIds].sort())).toEqual([1, 2].map(() => [co.manager.id, co.other.id].sort()));
+    expect(sent.map((e) => [e.type, e.userIds])).toEqual([
+      ['task_assigned', [co.manager.id]], ['task_assigned', [co.other.id]], ['due_soon', [co.manager.id]], ['due_soon', [co.other.id]],
+    ]);
+    expect(sent[1].body).toContain('thay Quản lý');
+  });
+  it('không báo "Chờ bạn" cho người không được làm thay', async () => {
+    const co = await h.company();
+    await delegate(co, co.manager, co.staff);
+    await h.submit(co, await h.process(co));
+    expect((await h.events('notify', co.id)).filter((e) => e.type === 'task_assigned').map((e) => e.userIds)).toEqual([[co.manager.id]]);
+  });
+  it('báo cho người được chọn; người nhận bị khóa thì hủy ủy quyền và báo người vắng', async () => {
+    const co = await h.company();
+    await delegate(co, co.manager, co.other);
+    const of = async (type: string) => (await h.events('notify', co.id)).filter((e) => e.type === type).map((e) => e.userIds);
+    expect(await of('delegated')).toEqual([[co.other.id]]);
+    await h.event(co.id, 'user.upserted', { ...co.other.payload, status: 'locked', version: 9 });
+    await h.event(co.id, 'user.locked', { userId: co.other.id, replacementId: co.boss.id, ownerId: co.boss.id, version: 9 });
+    expect((await h.call(co.manager, 'GET', '/delegations')).body).toEqual([]);
+    expect((await of('delegation_ended')).flat()).toContain(co.manager.id);
   });
   it('từ chối khoảng chồng nhau, người không hợp lệ; quản trị tạo hộ, người khác thì không', async () => {
     const co = await h.company();
@@ -175,12 +196,24 @@ describe('báo cáo ngày', () => {
       await h.call(co.accountant, 'POST', `/tickets/${id}/reassign`, { from: co.manager.id, to: co.other.id });
       await h.press(co.other, id, 'Đồng ý');
     }
-    await set(co, `INSERT INTO work_reports (tenant_id, user_id, department_id, period_start, period_end, due_at) SELECT $1, $2, department_id, $3, $3, now() + interval '1 hour' FROM report_settings`, [co.id, co.other.id, vnToday()]);
+    await set(co, `INSERT INTO work_reports (tenant_id, user_id, department_id, period_start, period_end, due_at, covers_from) SELECT $1, $2, department_id, $3, $3, now() + interval '1 hour', now() - interval '1 day' FROM report_settings`, [co.id, co.other.id, vnToday()]);
     const id = (await mine(co.other))[0].id;
     expect((await h.call(co.other, 'GET', `/work-reports/${id}`)).body.items.map((x: any) => x.ticketId).sort()).toEqual([a, b].sort());
-    await h.call(co.other, 'POST', `/work-reports/${id}/submit`, { done: 'x', blocked: '', plan: '', excluded: [a] });
+    await h.call(co.other, 'POST', `/work-reports/${id}/submit`, { done: 'x', blocked: '', plan: '', excluded: [a], shown: [a, b] });
     const seen = (await h.call(co.manager, 'GET', `/work-reports/team?departmentId=${(await h.call(co.manager, 'GET', '/work-reports/departments')).body[0].id}&date=${vnToday()}`)).body;
     expect(seen.reports.find((r: any) => r.userId === co.other.id).items.map((x: any) => x.ticketId)).toEqual([b]);
+    expect(seen.reports.find((r: any) => r.userId === co.other.id).excluded).toEqual([]);
+  });
+  it('phiếu người nộp chưa thấy trên màn hình thì không tự lọt vào báo cáo', async () => {
+    const { co } = await team();
+    const id = await h.submit(co, await h.process(co));
+    await set(co, `INSERT INTO work_reports (tenant_id, user_id, department_id, period_start, period_end, due_at, covers_from) SELECT $1, $2, department_id, $3, $3, now() + interval '1 hour', now() - interval '1 day' FROM report_settings`, [co.id, co.staff.id, vnToday()]);
+    await h.call(co.accountant, 'POST', `/tickets/${id}/reassign`, { from: co.manager.id, to: co.other.id });
+    await set(co, 'UPDATE work_reports SET user_id = $1', [co.other.id]);
+    await h.press(co.other, id, 'Đồng ý');
+    const report = (await mine(co.other))[0].id;
+    await h.call(co.other, 'POST', `/work-reports/${report}/submit`, { done: 'x', blocked: '', plan: '', shown: [] });
+    expect((await h.call(co.manager, 'GET', `/work-reports/${report}`)).body.items).toEqual([]);
   });
   it('nháp giữ được; nộp muộn được ghi nhận; quá hạn rồi thì không sửa bản đã nộp', async () => {
     const { co } = await team();
@@ -207,10 +240,91 @@ describe('báo cáo ngày', () => {
     expect((await h.call(co.staff, 'PUT', `/work-reports/settings/${deptId}`, { enabled: false, frequency: 'day', dueTime: '17:00', dueWeekday: 5 })).status).toBe(403);
     expect((await h.call(co.manager, 'POST', `/work-reports/${id}/submit`, { done: 'giả', blocked: '', plan: '' })).status).toBe(404);
   });
+  const setup = { enabled: true, frequency: 'day', dueTime: '17:00', dueWeekday: 5 };
+  // Giờ hạn tính theo đồng hồ thật vì cài đặt so với thời điểm hiện tại; dùng hạn ngày mai cho ổn định.
+  const tomorrow = (co: Company, extra = '') => set(co, `UPDATE work_reports SET due_at = now() + interval '1 day'${extra}`);
+  it('lưu lại cài đặt như cũ không đụng tới báo cáo đang viết', async () => {
+    const { co, deptId } = await team();
+    await scanReports(h.test.db, at('09:00'));
+    const id = (await mine(co.staff))[0].id;
+    await tomorrow(co);
+    await h.call(co.manager, 'PUT', `/work-reports/settings/${deptId}`, setup);
+    expect((await h.call(co.staff, 'PUT', `/work-reports/${id}/draft`, { done: 'Đang viết', blocked: '', plan: '' })).status).toBe(200);
+  });
+  it('tắt báo cáo: giữ chữ đã viết, không nhắc, không báo thiếu; bật lại thì dùng tiếp', async () => {
+    const { co, deptId } = await team();
+    await scanReports(h.test.db, at('09:00'));
+    const id = (await mine(co.staff))[0].id;
+    await h.call(co.staff, 'PUT', `/work-reports/${id}/draft`, { done: 'Dở', blocked: '', plan: '' });
+    await tomorrow(co);
+    await h.call(co.manager, 'PUT', `/work-reports/settings/${deptId}`, { ...setup, enabled: false });
+    await set(co, "UPDATE work_reports SET due_at = '2026-12-14T10:00:00Z'");
+    await scanReports(h.test.db, at('16:30'));
+    await scanReports(h.test.db, at('18:00'));
+    expect(await h.events('notify', co.id)).toEqual([]);
+    expect((await h.call(co.staff, 'GET', '/home')).body.reports).toEqual([]);
+    await h.call(co.manager, 'PUT', `/work-reports/settings/${deptId}`, setup);
+    await set(co, "UPDATE report_settings SET enabled_at = '2026-01-01'");
+    await scanReports(h.test.db, at('09:30'));
+    expect((await h.call(co.staff, 'GET', `/work-reports/${id}`)).body).toMatchObject({ id, done: 'Dở', dueAt: at('17:00').toISOString() });
+    expect(await mine(co.staff)).toHaveLength(1);
+  });
+  it('chuyển phòng giữa kỳ: báo cáo đi theo người, trưởng phòng cũ không đọc được', async () => {
+    const { co, deptId } = await team();
+    const b = randomUUID();
+    await h.event(co.id, 'department.upserted', { id: b, name: 'Kho', headId: co.accountant.id, version: 1 });
+    await h.call(co.accountant, 'PUT', `/work-reports/settings/${b}`, setup);
+    await set(co, "UPDATE report_settings SET enabled_at = '2026-01-01'");
+    await scanReports(h.test.db, at('09:00'));
+    const id = (await mine(co.staff))[0].id;
+    await h.call(co.staff, 'PUT', `/work-reports/${id}/draft`, { done: 'Viết dở', blocked: '', plan: '' });
+    await h.event(co.id, 'user.upserted', { ...co.staff.payload, departmentId: b, version: 3 });
+    await scanReports(h.test.db, at('10:00'));
+    expect((await mine(co.staff)).map((r: any) => [r.id, r.departmentId])).toEqual([[id, b]]);
+    expect((await h.call(co.manager, 'GET', `/work-reports/${id}`)).status).toBe(404);
+    expect((await h.call(co.accountant, 'GET', `/work-reports/${id}`)).status).toBe(200);
+    await scanReports(h.test.db, at('17:01'));
+    const missing = (await h.events('notify', co.id)).filter((e) => e.type === 'report_missing');
+    expect(missing.map((e) => [e.userIds[0], e.body]).sort()).toEqual([[co.manager.id, 'Kinh doanh: 1 người chưa nộp báo cáo'], [co.accountant.id, 'Kho: 1 người chưa nộp báo cáo']].sort());
+    expect(deptId).not.toBe(b);
+  });
+  it('lên làm trưởng phòng giữa kỳ thì không còn nợ báo cáo', async () => {
+    const { co, deptId } = await team();
+    await scanReports(h.test.db, at('09:00'));
+    await h.event(co.id, 'department.upserted', { id: deptId, name: 'Kinh doanh', headId: co.staff.id, version: 2 });
+    await scanReports(h.test.db, at('17:01'));
+    expect((await h.events('notify', co.id)).filter((e) => e.type === 'report_missed').map((e) => e.userIds)).toEqual([[co.other.id]]);
+  });
+  it('báo cáo tuần hạn thứ Hai gồm việc của tuần trước; thứ Hai nghỉ thì lùi về thứ Sáu', async () => {
+    const { co } = await team({ frequency: 'week', dueWeekday: 1, dueTime: '09:00' });
+    await scanReports(h.test.db, at('10:00', '2026-12-16'));
+    expect((await mine(co.staff))[0]).toMatchObject({ periodStart: '2026-12-15', periodEnd: '2026-12-21', dueAt: at('09:00', '2026-12-21').toISOString() });
+    const next = await team({ frequency: 'week', dueWeekday: 1, dueTime: '09:00' });
+    await set(next.co, `UPDATE org_companies SET calendar = jsonb_set(calendar, '{holidays}', '["2026-12-21"]')`);
+    await scanReports(h.test.db, at('10:00', '2026-12-16'));
+    expect((await mine(next.co.staff))[0].dueAt).toBe(at('09:00', '2026-12-18').toISOString());
+  });
+  it('phiếu xử lý sau khi đã nộp được tính vào kỳ sau', async () => {
+    const { co } = await team();
+    const id = await h.submit(co, await h.process(co));
+    await h.call(co.accountant, 'POST', `/tickets/${id}/reassign`, { from: co.manager.id, to: co.other.id });
+    await h.press(co.other, id, 'Đồng ý');
+    const add = (start: string, due: string, from: string, sent: string | null) =>
+      set(co, `INSERT INTO work_reports (tenant_id, user_id, department_id, period_start, period_end, due_at, covers_from, submitted_at, items) SELECT $1, $2, department_id, $3, $3, now() + $4::interval, now() + $5::interval, now() + $6::interval, '[]' FROM report_settings`, [co.id, co.other.id, start, due, from, sent]);
+    await add(vnToday(), '1 hour', '-1 day', '-1 minute');
+    await add(vnToday(1), '1 day', '1 hour', null);
+    await set(co, "UPDATE tasks SET closed_at = now() - interval '30 seconds' WHERE done_by = $1", [co.other.id]);
+    const open = (await mine(co.other)).find((r: any) => r.status === 'pending');
+    expect((await h.call(co.other, 'GET', `/work-reports/${open.id}`)).body.items.map((x: any) => x.ticketId)).toEqual([id]);
+  });
+  it('hạn nộp 00:00 bị từ chối', async () => {
+    const { co, deptId } = await team();
+    expect((await h.call(co.manager, 'PUT', `/work-reports/settings/${deptId}`, { ...setup, dueTime: '00:00' })).status).toBe(400);
+  });
   it('báo cáo tuần: hạn thứ Sáu, thứ Sáu nghỉ lễ thì lùi về thứ Năm', async () => {
     const { co } = await team({ frequency: 'week' });
     await scanReports(h.test.db, at('09:00'));
-    expect((await mine(co.staff))[0]).toMatchObject({ periodStart: '2026-12-14', periodEnd: '2026-12-20', dueAt: at('17:00', '2026-12-18').toISOString() });
+    expect((await mine(co.staff))[0]).toMatchObject({ periodStart: '2026-12-12', periodEnd: '2026-12-18', dueAt: at('17:00', '2026-12-18').toISOString() });
     const next = await team({ frequency: 'week' });
     await set(next.co, `UPDATE org_companies SET calendar = jsonb_set(calendar, '{holidays}', '["2026-12-18"]')`);
     await scanReports(h.test.db, at('09:00'));
@@ -255,6 +369,14 @@ describe('thống kê', () => {
     expect(await people(co.other)).toEqual([co.manager.id]);
     expect(await people(co.staff)).toEqual([]);
     expect((await get((await h.company()).boss)).body.people).toEqual([]);
+  });
+  it('trưởng phòng vai trò Thành viên cũng có danh sách quy trình để lọc, chỉ gồm quy trình nhân viên mình tham gia', async () => {
+    const co = await h.company();
+    const used = await h.process(co);
+    await h.process(co, 'leave');
+    await h.submit(co, used);
+    await h.event(co.id, 'user.upserted', { ...co.manager.payload, managerId: co.other.id, version: 2 });
+    expect((await get(co.other)).body.templates.map((t: any) => t.id)).toEqual([used]);
   });
   it('khoảng thời gian sai hoặc quá 1 năm bị từ chối', async () => {
     const co = await h.company();

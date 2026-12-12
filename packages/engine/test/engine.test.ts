@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { start } from '../src/index';
+import { handover, start } from '../src/index';
 import { ctx, org, payment, paymentData, Run, step } from './fixtures';
 
 const code = (fn: () => unknown) => {
@@ -211,6 +211,48 @@ describe('làm thay theo ủy quyền', () => {
     const r = press(new Run(def, paymentData(1)), 'quanly', 'ketoan2');
     expect(code(() => press(r, 'ketoan', 'ketoan2'))).toBe('NOT_ALLOWED');
     expect(code(() => press(r, 'admin2', 'ketoan'))).toBe('NOT_ALLOWED');
+  });
+});
+
+describe('một người không thành hai chữ ký qua đường vòng', () => {
+  const tiep = 'quan_ly_tiep';
+  const all = (userIds: string[]) => {
+    const def = payment();
+    Object.assign(step(def, 'Quản lý duyệt'), { mode: 'all', assignee: { kind: 'users', userIds } });
+    return def;
+  };
+  // ketoan2 đã duyệt thay quanly, còn chờ ketoan.
+  const half = (c = ctx()) => new Run(all(['quanly', 'ketoan']), paymentData(1), c).do({ type: 'button', userId: 'quanly', by: 'ketoan2', buttonId: tiep });
+
+  it('đổi người xử lý sang người đã ký thay thì bị từ chối', () => {
+    expect(code(() => half().do({ type: 'reassign', userId: 'giamdoc', from: 'ketoan', to: 'ketoan2' }))).toBe('NOT_ALLOWED');
+  });
+  it('khóa người còn lại và bàn giao cho người đã ký thay: việc sang người khác', () => {
+    const c = ctx();
+    const r = half(c);
+    c.org.users.find((u) => u.id === 'ketoan')!.status = 'locked';
+    c.org.substitutes = { ketoan: 'ketoan2' };
+    const h = handover(r.def, r.state, 'ketoan', c)!;
+    const open = h.state.slots.filter((s) => s.status === 'open').map((s) => s.userId);
+    expect(open).toHaveLength(1);
+    expect(open).not.toContain('ketoan2');
+  });
+  it('không còn ai khác: phần ký thay được mở lại, không tính hai lần', () => {
+    const c = ctx({ creatorId: 'quanly', ownerId: 'quanly' });
+    c.org.users = c.org.users.filter((u) => ['nhanvien', 'quanly', 'ketoan', 'ketoan2'].includes(u.id)).map((u) => ({ ...u, managerId: null, departmentId: null, role: 'member' }));
+    const r = new Run(all(['nhanvien', 'ketoan']), paymentData(1), c).do({ type: 'button', userId: 'nhanvien', by: 'ketoan2', buttonId: tiep });
+    c.org.users.find((u) => u.id === 'ketoan')!.status = 'locked';
+    c.org.substitutes = { ketoan: 'ketoan2' };
+    const h = handover(r.def, r.state, 'ketoan', c)!;
+    expect(h.state.slots.map((s) => [s.userId, s.status, s.by])).toEqual([['nhanvien', 'open', undefined], ['ketoan2', 'open', undefined]]);
+  });
+  it('kết quả ký thay không được giữ nếu người ký thay nay là người được giao', () => {
+    const c = ctx();
+    const r = half(c).press('ketoan', 'Trả lại', { reason: 'x' });
+    c.org.users.find((u) => u.id === 'ketoan')!.status = 'locked';
+    c.org.substitutes = { ketoan: 'ketoan2' };
+    r.resubmit();
+    expect(r.waiting.sort()).toEqual(['ketoan2', 'quanly']);
   });
 });
 

@@ -1,5 +1,5 @@
 import type { CompanyPayload, DepartmentPayload, NotifyPayload, UserPayload } from '@ew/contracts';
-import { defaultCalendar, EngineError, type Calendar, type Org } from '@ew/engine';
+import { defaultCalendar, EngineError, type Calendar, type Org, type Slot } from '@ew/engine';
 import { AppError, emit, type AuthUser, type Db, type DomainEvent, type Role, type Tx } from '@ew/platform';
 
 /** Áp dụng một sự kiện từ service Tài khoản. Bản ghi có version cũ hơn bản đang giữ bị bỏ qua. */
@@ -101,10 +101,27 @@ export const toAppError = (e: EngineError) => new AppError(statusOf[e.code], e.c
 /** Khoảng ủy quyền đang có hiệu lực hôm nay (giờ Việt Nam). Cần bảng d là delegations. */
 export const DELEGATION_ACTIVE = "(d.cancelled_at IS NULL AND (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN d.starts_on AND d.ends_on)";
 
-/** Thêm người đang được ủy quyền, để việc mới và nhắc hạn tới cả hai. */
-export async function withDelegates(c: Tx, userIds: string[]): Promise<string[]> {
-  const { rows } = await c.query(`SELECT d.delegate_id FROM delegations d WHERE d.user_id = ANY($1) AND ${DELEGATION_ACTIVE}`, [userIds]);
-  return [...userIds, ...rows.map((r) => r.delegate_id as string)];
+/**
+ * Báo một việc cho người được giao, và báo riêng cho người đang được họ ủy quyền.
+ * Người ủy quyền không được làm thay (là người tạo phiếu, hoặc đã có phần trong bước) thì không nhận tin.
+ */
+export async function notifyTask(
+  c: Tx,
+  tenantId: string,
+  p: NotifyPayload,
+  task: { kind: string; creatorId: string; slots: Slot[] },
+  exceptUserId?: string,
+) {
+  await notify(c, tenantId, p, exceptUserId);
+  if (task.kind === 'supplement') return;
+  const { rows } = await c.query(
+    `SELECT d.delegate_id, u.name FROM delegations d JOIN org_users u ON u.id = d.user_id WHERE d.user_id = ANY($1) AND ${DELEGATION_ACTIVE}`,
+    [p.userIds],
+  );
+  for (const r of rows) {
+    const blocked = (task.kind === 'approve' && r.delegate_id === task.creatorId) || task.slots.some((x) => x.userId === r.delegate_id || (x.by === r.delegate_id && x.status === 'done'));
+    if (!blocked) await notify(c, tenantId, { ...p, userIds: [r.delegate_id], body: `${p.body} (thay ${r.name})` }, exceptUserId);
+  }
 }
 
 /** Gửi thông báo, bỏ người gây ra sự việc và người trùng. */

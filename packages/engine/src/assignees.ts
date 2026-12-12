@@ -24,12 +24,15 @@ function wanted(ctx: Context, n: StepNode): string[] {
   }
 }
 
-/** Người nhận việc của một bước. replaced cho biết đã phải dùng người thay thế vì sao. */
-export function pickAssignees(_def: Definition, n: StepNode, ctx: Context): { userIds: string[]; replaced: string | null } {
+/**
+ * Người nhận việc của một bước. replaced cho biết đã phải dùng người thay thế vì sao.
+ * exclude: người không được nhận, ví dụ người đã ký thay trong chính bước này.
+ */
+export function pickAssignees(_def: Definition, n: StepNode, ctx: Context, exclude: string[] = []): { userIds: string[]; replaced: string | null } {
   const usable = (id: string | null): OrgUser | undefined => {
     if (!id) return undefined;
     const u = ctx.org.users.find((x) => x.id === substituteOf(ctx, id));
-    if (!u || u.status === 'locked') return undefined;
+    if (!u || u.status === 'locked' || exclude.includes(u.id)) return undefined;
     return n.type === 'approve' && u.id === ctx.creatorId ? undefined : u;
   };
   const asked = wanted(ctx, n);

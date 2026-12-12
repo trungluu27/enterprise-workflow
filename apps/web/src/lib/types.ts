@@ -42,6 +42,6 @@ export interface ReportDepartment { id: string; name: string; setting: { enabled
 interface Tally { done: number; withDue: number; onTime: number; open: number; overdue: number; returned: number; avgMinutes: number | null }
 export interface StatsSummary {
   tickets: { submitted: number; completed: number; rejected: number; cancelled: number; avgMinutes: number | null };
-  weekly: boolean; dayMinutes: number; trend: { date: string; submitted: number; completed: number }[];
+  weekly: boolean; dayMinutes: number; templates: { id: string; name: string }[]; trend: { date: string; submitted: number; completed: number }[];
   people: (Tally & { userId: string })[]; steps: (Tally & { key: string; name: string; templateName: string })[];
 }

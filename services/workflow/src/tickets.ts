@@ -7,7 +7,7 @@ import {
 import { conflict, CurrentUser, Db, forbidden, idOf, invalid, notFound, parse, type AuthUser, type Tx } from '@ew/platform';
 import { z } from 'zod';
 import { attachFiles } from './files';
-import { asActor, DELEGATION_ACTIVE, loadCalendar, loadOrg, notify, orgLock, withDelegates, type Actor } from './org';
+import { asActor, DELEGATION_ACTIVE, loadCalendar, loadOrg, notify, notifyTask, orgLock, type Actor } from './org';
 import { canManage, canStart, getTemplate } from './templates';
 
 export type TicketStatus = 'draft' | TicketState['status'];
@@ -33,19 +33,20 @@ export interface TicketRow {
   definition: Definition;
 }
 
+const COVERED = `(SELECT d.user_id FROM delegations d WHERE d.delegate_id = $1 AND ${DELEGATION_ACTIVE})`;
+/** Người $1 chưa có phần trong bước đang mở (một người không thành hai chữ ký). Cần bảng t. */
+const NO_PART = `(NOT t.state->'slots' @> jsonb_build_array(jsonb_build_object('userId', $1::text))
+  AND NOT t.state->'slots' @> jsonb_build_array(jsonb_build_object('by', $1::text, 'status', 'done')))`;
 /**
- * Việc đang mở mà người $1 được làm thay. Không tính việc bổ sung, phiếu do chính họ tạo ở bước duyệt,
- * và bước mà họ đã có phần (một người không thành hai chữ ký). Cần bảng k (việc) và t (phiếu).
+ * Việc đang mở mà người $1 được làm thay. Không tính việc bổ sung và phiếu do chính họ tạo ở bước duyệt. Cần bảng k và t.
+ * Danh sách người được làm thay là truy vấn con độc lập nên chỉ chạy một lần, không chạy theo từng dòng.
  */
-const BEHALF = `(k.status = 'open' AND k.kind <> 'supplement' AND NOT (k.kind = 'approve' AND t.creator_id = $1)
-  AND NOT t.state->'slots' @> jsonb_build_array(jsonb_build_object('userId', $1::text))
-  AND NOT t.state->'slots' @> jsonb_build_array(jsonb_build_object('by', $1::text, 'status', 'done'))
-  AND EXISTS (SELECT 1 FROM delegations d WHERE d.user_id = k.user_id AND d.delegate_id = $1 AND ${DELEGATION_ACTIVE}))`;
+const BEHALF = `(k.status = 'open' AND k.kind <> 'supplement' AND k.user_id IN ${COVERED} AND NOT (k.kind = 'approve' AND t.creator_id = $1) AND ${NO_PART})`;
 
 /** Điều kiện xem phiếu, dùng chung cho mọi truy vấn. $1 = người xem, $2 = có phải Quản trị. Cần bảng t (phiếu) và tp (quy trình). */
 export const VISIBLE = `(t.creator_id = $1 OR (t.status <> 'draft' AND ($2 OR tp.owner_id = $1
   OR EXISTS (SELECT 1 FROM viewers v WHERE v.ticket_id = t.id AND v.user_id = $1)
-  OR EXISTS (SELECT 1 FROM tasks k WHERE k.ticket_id = t.id AND ${BEHALF}))))`;
+  OR (t.id IN (SELECT k.ticket_id FROM tasks k WHERE k.status = 'open' AND k.kind <> 'supplement' AND k.user_id IN ${COVERED}) AND ${NO_PART}))))`;
 
 export async function getTicket(c: Tx, me: Actor, ticketId: string, lock = false): Promise<TicketRow> {
   const { rows } = await c.query<TicketRow>(
@@ -144,7 +145,7 @@ export async function applyResult(c: Tx, t: TicketRow, r: Result, org: Org, acti
     const back = r.history.find((h) => h.type === 'returned');
     const type = !moved ? 'reassigned' : back ? 'returned' : 'task_assigned';
     const body = !back ? `Chờ bạn: ${o.name}` : `${o.kind === 'supplement' ? 'Cần bổ sung' : back.button}: ${back.reason}`;
-    await notify(c, t.tenant_id, { ...base, type, userIds: o.kind === 'supplement' ? o.userIds : await withDelegates(c, o.userIds), body }, actorId);
+    await notifyTask(c, t.tenant_id, { ...base, type, userIds: o.userIds, body }, { kind: o.kind, creatorId: t.creator_id, slots: s.slots }, actorId);
     if (moved && o.count === 10) {
       await notify(c, t.tenant_id, { ...base, type: 'reopened_often', userIds: [t.owner_id], body: `Bước "${o.name}" đã mở lại 10 lần` });
     }
@@ -181,7 +182,7 @@ export class TicketsController {
         [me.id],
       );
       const reports = await c.query(
-        "SELECT id, period_start, period_end, due_at FROM work_reports WHERE user_id = $1 AND submitted_at IS NULL AND due_at > now() - interval '7 days' ORDER BY due_at LIMIT 10",
+        "SELECT id, period_start, period_end, due_at FROM work_reports WHERE user_id = $1 AND submitted_at IS NULL AND closed_at IS NULL AND due_at BETWEEN now() - interval '7 days' AND now() + interval '3 days' ORDER BY due_at LIMIT 10",
         [me.id],
       );
       const away = await c.query(`SELECT d.delegate_id, d.ends_on FROM delegations d WHERE d.user_id = $1 AND ${DELEGATION_ACTIVE}`, [me.id]);
@@ -315,11 +316,14 @@ export class TicketsController {
   }
 
   /** Khóa dòng phiếu, chạy engine, lưu kết quả. */
-  private change(user: AuthUser, ticketId: string, key: string | undefined, request: unknown, build: (c: Tx, t: TicketRow, me: Actor) => Promise<Action>) {
+  private change(user: AuthUser, ticketId: string, key: string | undefined, request: unknown, taskId: string | undefined, build: (c: Tx, t: TicketRow, me: Actor) => Promise<Action>) {
     return asActor(this.db, user, (c, me) =>
       once(c, me, key, [ticketId, request], async () => {
         await orgLock(c, me.tenantId, 'shared');
-        const t = await getTicket(c, me, ticketId, true);
+        const t = await getTicket(c, me, ticketId, true).catch(async (e) => {
+          await this.coveredBefore(c, me, ticketId, taskId);
+          throw e;
+        });
         if (!t.state) throw conflict('NOT_SENT', 'Phiếu này chưa được gửi.');
         const action = await build(c, t, me);
         const org = await loadOrg(c);
@@ -333,6 +337,18 @@ export class TicketsController {
   }
 
   /** Màn hình người dùng có thể đã cũ: việc phải còn mở và đúng là việc họ đang nhìn thấy. */
+  /** Người làm thay mở phiếu rồi người vắng xử lý trước: họ không còn xem được phiếu, nhưng phải biết vì sao. */
+  private async coveredBefore(c: Tx, me: Actor, ticketId: string, taskId: string | undefined) {
+    if (!taskId) return;
+    const { rowCount } = await c.query(`SELECT 1 FROM tasks k WHERE k.id::text = $2 AND k.ticket_id::text = $3 AND k.status <> 'open' AND k.user_id IN ${COVERED}`, [me.id, taskId, ticketId]);
+    if (rowCount) await this.handledBy(c, ticketId);
+  }
+
+  private async handledBy(c: Tx, ticketId: string): Promise<never> {
+    const last = (await c.query('SELECT u.name FROM history h JOIN org_users u ON u.id = h.user_id WHERE h.ticket_id = $1 ORDER BY h.id DESC LIMIT 1', [ticketId])).rows[0];
+    throw conflict('ALREADY_HANDLED', `Phiếu đã được ${last?.name ?? 'người khác'} xử lý. Màn hình sẽ tải lại.`);
+  }
+
   private async behalfTask(c: Tx, t: TicketRow, me: Actor, taskId?: string) {
     const { rows } = await c.query(
       `SELECT k.* FROM tasks k JOIN tickets t ON t.id = k.ticket_id WHERE t.id = $2 AND ($3::text IS NULL OR k.id::text = $3) AND ${BEHALF} ORDER BY k.opened_at LIMIT 1`,
@@ -348,15 +364,14 @@ export class TicketsController {
     const behalf = taskId ? await this.behalfTask(c, t, me, taskId) : undefined;
     if (behalf) return behalf.user_id;
     if (!rows.length) throw new EngineError('NOT_ASSIGNED', 'Việc này không chờ bạn xử lý.');
-    const last = (await c.query('SELECT u.name FROM history h JOIN org_users u ON u.id = h.user_id WHERE h.ticket_id = $1 ORDER BY h.id DESC LIMIT 1', [t.id])).rows[0];
-    throw conflict('ALREADY_HANDLED', `Phiếu đã được ${last?.name ?? 'người khác'} xử lý. Màn hình sẽ tải lại.`);
+    return this.handledBy(c, t.id);
   }
 
   @HttpCode(200)
   @Post('tickets/:id/act')
   act(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ taskId: z.string().optional(), buttonId: z.string(), data: data.optional(), reason }), body);
-    return this.change(user, ticketId, key, ['act', b], async (c, t, me) => {
+    return this.change(user, ticketId, key, ['act', b], b.taskId, async (c, t, me) => {
       const holder = await this.myOpenTask(c, t, me, b.taskId);
       return { type: 'button', userId: holder, ...(holder === me.id ? {} : { by: me.id }), buttonId: b.buttonId, data: b.data, reason: b.reason };
     });
@@ -366,7 +381,7 @@ export class TicketsController {
   @Post('tickets/:id/resubmit')
   resubmit(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ taskId: z.string().optional(), data }), body);
-    return this.change(user, ticketId, key, ['resubmit', b], async (c, t, me) => {
+    return this.change(user, ticketId, key, ['resubmit', b], b.taskId, async (c, t, me) => {
       await this.myOpenTask(c, t, me, b.taskId);
       return { type: 'resubmit', userId: me.id, data: b.data };
     });
@@ -375,14 +390,14 @@ export class TicketsController {
   @HttpCode(200)
   @Post('tickets/:id/withdraw')
   withdraw(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Headers('idempotency-key') key?: string) {
-    return this.change(user, ticketId, key, ['withdraw'], async (_c, _t, me) => ({ type: 'withdraw', userId: me.id }));
+    return this.change(user, ticketId, key, ['withdraw'], undefined, async (_c, _t, me) => ({ type: 'withdraw', userId: me.id }));
   }
 
   @HttpCode(200)
   @Post('tickets/:id/cancel')
   cancel(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ reason: z.string().max(2000) }), body);
-    return this.change(user, ticketId, key, ['cancel', b], async (_c, t, me) => {
+    return this.change(user, ticketId, key, ['cancel', b], undefined, async (_c, t, me) => {
       if (!canManage(me, t)) throw forbidden('Chỉ người phụ trách và Quản trị mới hủy được phiếu.');
       return { type: 'cancel', userId: me.id, reason: b.reason };
     });
@@ -392,7 +407,7 @@ export class TicketsController {
   @Post('tickets/:id/reassign')
   reassign(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ from: z.uuid(), to: z.uuid() }), body);
-    return this.change(user, ticketId, key, ['reassign', b], async (_c, t, me) => {
+    return this.change(user, ticketId, key, ['reassign', b], undefined, async (_c, t, me) => {
       if (!canManage(me, t)) throw forbidden('Chỉ người phụ trách và Quản trị mới đổi được người xử lý.');
       return { type: 'reassign', userId: me.id, ...b };
     });

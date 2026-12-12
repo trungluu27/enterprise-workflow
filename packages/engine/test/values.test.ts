@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWorkingTime, checkData, defaultCalendar, EngineError, formatMoney, parseMoney, parseNumber, reminderTimes, renderTitle, tableSum, workingMinutes } from '../src/index';
+import { addWorkingTime, checkData, defaultCalendar, EngineError, formatMoney, parseMoney, parseNumber, reminderTimes, renderTitle, tableSum, workingClock, workingMinutes } from '../src/index';
 import { org, payment, paymentData } from './fixtures';
 
 const vn = (s: string) => new Date(`${s}:00+07:00`);
@@ -39,6 +39,16 @@ describe('số phút làm việc giữa hai mốc', () => {
     ['2026-12-12T09:00', '2026-12-13T18:00', 0],
     ['2026-12-14T09:00', '2026-12-14T09:00', 0],
   ])('%s → %s = %d', (a, b, n) => expect(workingMinutes(defaultCalendar, vn(a), vn(b))).toBe(n));
+});
+
+describe('đồng hồ giờ làm việc tính sẵn', () => {
+  it('khớp với cách tính từng ngày', () => {
+    const cal = { ...defaultCalendar, holidays: ['2026-12-16'] };
+    const clock = workingClock(cal, vn('2026-12-01T00:00'), vn('2026-12-31T00:00'));
+    for (const [a, b] of [['2026-12-11T16:10', '2026-12-17T12:30'], ['2026-12-12T09:00', '2026-12-13T09:00'], ['2026-12-14T07:00', '2026-12-14T23:00'], ['2026-12-01T08:00', '2026-12-30T17:00']] as const) {
+      expect(clock(vn(a), vn(b))).toBe(workingMinutes(cal, vn(a), vn(b)));
+    }
+  });
 });
 
 describe('tiền', () => {
