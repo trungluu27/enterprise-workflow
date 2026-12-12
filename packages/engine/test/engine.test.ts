@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+import { start } from '../src/index';
+import { ctx, org, payment, paymentData, Run, step } from './fixtures';
+
+const code = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e) {
+    return (e as { code: string }).code;
+  }
+  return 'không lỗi';
+};
+const pay = { ngay_chi: '2026-12-14', chung_tu_chi: ['f9'] };
+
+describe('mẫu thanh toán', () => {
+  it('dưới 20 triệu không qua giám đốc', () => {
+    const r = new Run(payment(), paymentData(19_999_999));
+    expect([r.at, r.waiting]).toEqual(['Quản lý duyệt', ['quanly']]);
+    r.press('quanly', 'Đồng ý');
+    expect(r.at).toBe('Kế toán kiểm tra');
+    r.press('ketoan', 'Đồng ý');
+    expect(r.at).toBe('Chi tiền');
+    r.press('ketoan', 'Hoàn thành', { data: pay });
+    expect([r.state.status, r.state.slots]).toEqual(['completed', []]);
+  });
+  it('đúng 20 triệu phải qua giám đốc', () => {
+    const r = new Run(payment(), paymentData(20_000_000)).press('quanly', 'Đồng ý').press('ketoan', 'Đồng ý');
+    expect([r.at, r.waiting]).toEqual(['Giám đốc duyệt', ['giamdoc']]);
+  });
+  it('từ chối cần lý do và kết thúc phiếu', () => {
+    const r = new Run(payment(), paymentData(1));
+    expect(code(() => r.press('quanly', 'Từ chối', { reason: '  ' }))).toBe('REASON_REQUIRED');
+    r.press('quanly', 'Từ chối', { reason: 'Chưa cần' });
+    expect([r.state.status, r.state.nodeId]).toEqual(['rejected', null]);
+  });
+  it('người không được giao không bấm được', () => {
+    expect(code(() => new Run(payment(), paymentData(1)).press('ketoan', 'Đồng ý'))).toBe('NOT_ASSIGNED');
+  });
+  it('thiếu trường bắt buộc của bước thì không đi tiếp', () => {
+    const r = new Run(payment(), paymentData(1)).press('quanly', 'Đồng ý').press('ketoan', 'Đồng ý');
+    expect(code(() => r.press('ketoan', 'Hoàn thành'))).toBe('DATA_INVALID');
+  });
+  it('không cho điền trường ngoài phạm vi của bước', () => {
+    expect(code(() => new Run(payment(), paymentData(1)).press('quanly', 'Đồng ý', { data: { so_tien: 5 } }))).toBe('DATA_INVALID');
+  });
+  it('không làm thay đổi trạng thái đầu vào', () => {
+    const r = new Run(payment(), paymentData(1));
+    const held = r.state;
+    const before = structuredClone(held);
+    r.press('quanly', 'Đồng ý');
+    expect(held).toEqual(before);
+  });
+});
+
+describe('trả lại và gửi lại', () => {
+  const atAccountant = (amount = 30_000_000) => new Run(payment(), paymentData(amount)).press('quanly', 'Đồng ý');
+
+  it('chỉ bổ sung file thì quản lý không phải duyệt lại', () => {
+    const r = atAccountant().press('ketoan', 'Trả lại', { reason: 'Thiếu hóa đơn' });
+    expect([r.state.status, r.waiting, r.last.opened?.kind]).toEqual(['needs_info', ['nhanvien'], 'supplement']);
+    r.resubmit({ chung_tu: ['f1', 'f2'] });
+    expect([r.state.status, r.at]).toEqual(['running', 'Kế toán kiểm tra']);
+    expect(r.types).toContain('step_kept');
+  });
+  it('đổi số tiền thì quản lý duyệt lại, lịch sử ghi vì trường nào', () => {
+    const r = atAccountant().press('ketoan', 'Trả lại', { reason: 'Sai tiền' }).resubmit({ so_tien: 35_000_000 });
+    expect(r.at).toBe('Quản lý duyệt');
+    expect(r.last.history.find((h) => h.type === 'step_redo')?.details).toEqual({ fields: ['Số tiền'] });
+  });
+  it('trả lại cần lý do nhưng không cần điền đủ trường', () => {
+    const r = atAccountant(1).press('ketoan', 'Đồng ý');
+    expect(code(() => r.press('ketoan', 'Trả lại'))).toBe('REASON_REQUIRED');
+    expect(r.press('ketoan', 'Trả lại', { reason: 'Nhầm' }).state.status).toBe('needs_info');
+  });
+  it('hạ số tiền xuống dưới ngưỡng thì điều kiện được tính lại', () => {
+    const r = atAccountant().press('ketoan', 'Đồng ý').press('giamdoc', 'Trả lại', { reason: 'Giảm đi' });
+    r.resubmit({ so_tien: 10_000_000 }).press('quanly', 'Đồng ý').press('ketoan', 'Đồng ý');
+    expect(r.at).toBe('Chi tiền');
+  });
+  it('sau khi trở lại bình thường, bước sau phải xử lý thật', () => {
+    const r = atAccountant().press('ketoan', 'Trả lại', { reason: 'x' }).resubmit().press('ketoan', 'Đồng ý');
+    expect(r.at).toBe('Giám đốc duyệt');
+  });
+  it('trả lại lồng nhau quay lại đúng bước đang dở', () => {
+    const def = payment();
+    const director = step(def, 'Giám đốc duyệt');
+    director.buttons.push({ id: 'hoi', label: 'Hỏi kế toán', kind: 'return' });
+    def.edges.push({ id: 'e_x', from: director.id, handle: 'hoi', to: step(def, 'Kế toán kiểm tra').id });
+    const r = new Run(def, paymentData(30_000_000)).press('quanly', 'Đồng ý').press('ketoan', 'Đồng ý');
+    r.press('giamdoc', 'Hỏi kế toán', { reason: 'Rõ hơn' });
+    expect(r.at).toBe('Kế toán kiểm tra');
+    r.press('ketoan', 'Trả lại', { reason: 'Hỏi người tạo' }).resubmit();
+    expect(r.at).toBe('Kế toán kiểm tra');
+    expect(r.press('ketoan', 'Đồng ý').at).toBe('Giám đốc duyệt');
+  });
+});
+
+describe('vòng lặp tự vẽ', () => {
+  it('đi tiếp ngược về bước đã qua thì bước đó làm thật lại', () => {
+    const def = payment();
+    const acc = step(def, 'Kế toán kiểm tra');
+    acc.buttons.push({ id: 'lai', label: 'Xem lại giá', kind: 'forward' });
+    def.edges.push({ id: 'e_lai', from: acc.id, handle: 'lai', to: step(def, 'Quản lý duyệt').id });
+    const r = new Run(def, paymentData(1)).press('quanly', 'Đồng ý').press('ketoan', 'Xem lại giá');
+    expect([r.at, r.waiting, r.last.opened?.count]).toEqual(['Quản lý duyệt', ['quanly'], 2]);
+    expect(r.press('quanly', 'Đồng ý').at).toBe('Kế toán kiểm tra');
+  });
+});
+
+describe('nhiều người một bước', () => {
+  const two = (mode: 'any' | 'all') => {
+    const def = payment();
+    Object.assign(step(def, 'Kế toán kiểm tra'), { assignee: { kind: 'users', userIds: ['ketoan', 'ketoan2'] }, mode });
+    return new Run(def, paymentData(1)).press('quanly', 'Đồng ý');
+  };
+  it('một người bất kỳ: người đầu xử lý xong là đi tiếp', () => {
+    expect(two('any').press('ketoan2', 'Đồng ý').at).toBe('Chi tiền');
+  });
+  it('tất cả: chờ đủ người, một người không bấm hai lần được', () => {
+    const r = two('all').press('ketoan', 'Đồng ý');
+    expect([r.at, r.waiting, r.last.opened]).toEqual(['Kế toán kiểm tra', ['ketoan2'], null]);
+    expect(code(() => r.press('ketoan', 'Đồng ý'))).toBe('NOT_ASSIGNED');
+    expect(r.press('ketoan2', 'Đồng ý').at).toBe('Chi tiền');
+  });
+  it('tất cả: B trả lại, không đổi gì quan trọng thì A không duyệt lại', () => {
+    const r = two('all').press('ketoan', 'Đồng ý').press('ketoan2', 'Trả lại', { reason: 'Thiếu' }).resubmit({ chung_tu: ['f3'] });
+    expect([r.at, r.waiting]).toEqual(['Kế toán kiểm tra', ['ketoan2']]);
+  });
+  it('tất cả: đổi số tiền thì cả hai duyệt lại', () => {
+    const r = two('all').press('ketoan', 'Đồng ý').press('ketoan2', 'Trả lại', { reason: 'Sai' });
+    r.resubmit({ so_tien: 2 }).press('quanly', 'Đồng ý');
+    expect(r.waiting).toEqual(['ketoan', 'ketoan2']);
+  });
+  it('tất cả: một người từ chối là từ chối cả phiếu', () => {
+    expect(two('all').press('ketoan', 'Đồng ý').press('ketoan2', 'Từ chối', { reason: 'Không' }).state.status).toBe('rejected');
+  });
+});
+
+describe('tìm người xử lý', () => {
+  it('người tạo là người duyệt thì chuyển lên quản lý của họ và ghi lịch sử', () => {
+    const def = payment();
+    step(def, 'Quản lý duyệt').assignee = { kind: 'users', userIds: ['nhanvien'] };
+    const r = new Run(def, paymentData(1));
+    expect(r.waiting).toEqual(['quanly']);
+    expect(r.types).toContain('replaced');
+  });
+  it('không có quản lý thì tới người phụ trách, rồi quản trị tham gia sớm nhất', () => {
+    expect(new Run(payment(), paymentData(1), ctx({ creatorId: 'giamdoc' })).waiting).toEqual(['ketoan']);
+    expect(new Run(payment(), paymentData(1), ctx({ creatorId: 'giamdoc', ownerId: 'giamdoc' })).waiting).toEqual(['admin2']);
+  });
+  it('trưởng phòng là quản lý mặc định của người trong phòng', () => {
+    const c = ctx({ creatorId: 'ketoan2' });
+    expect(new Run(payment(), paymentData(1), c).waiting).toEqual(['ketoan']);
+  });
+  it('không còn ai thì chặn, không tự duyệt', () => {
+    const o = org();
+    o.users = o.users.filter((u) => u.id === 'giamdoc');
+    expect(code(() => start(payment(), paymentData(1), { org: o, creatorId: 'giamdoc', ownerId: 'giamdoc' }))).toBe('NO_ASSIGNEE');
+  });
+  it('bước nhiều người bỏ người tạo ra, không cần thay', () => {
+    const def = payment();
+    step(def, 'Quản lý duyệt').assignee = { kind: 'users', userIds: ['nhanvien', 'ketoan2'] };
+    expect(new Run(def, paymentData(1)).waiting).toEqual(['ketoan2']);
+  });
+  it('người bị khóa được thay, kể cả bắc cầu', () => {
+    const c = ctx();
+    for (const id of ['quanly', 'ketoan2']) c.org.users.find((u) => u.id === id)!.status = 'locked';
+    c.org.substitutes = { quanly: 'ketoan2', ketoan2: 'admin2' };
+    expect(new Run(payment(), paymentData(1), c).waiting).toEqual(['admin2']);
+  });
+  it('người mới được mời vẫn nhận việc', () => {
+    const c = ctx();
+    c.org.users.find((u) => u.id === 'quanly')!.status = 'pending';
+    expect(new Run(payment(), paymentData(1), c).waiting).toEqual(['quanly']);
+  });
+});
+
+describe('thu hồi, hủy, đổi người', () => {
+  it('thu hồi được khi chưa ai làm, không được khi đã có bước xong', () => {
+    expect(new Run(payment(), paymentData(1)).do({ type: 'withdraw', userId: 'nhanvien' }).state.status).toBe('cancelled');
+    const r = new Run(payment(), paymentData(1)).press('quanly', 'Đồng ý');
+    expect(code(() => r.do({ type: 'withdraw', userId: 'nhanvien' }))).toBe('NOT_ALLOWED');
+  });
+  it('chỉ người tạo thu hồi được', () => {
+    expect(code(() => new Run(payment(), paymentData(1)).do({ type: 'withdraw', userId: 'quanly' }))).toBe('NOT_ALLOWED');
+  });
+  it('hủy cần lý do', () => {
+    const r = new Run(payment(), paymentData(1));
+    expect(code(() => r.do({ type: 'cancel', userId: 'ketoan', reason: '' }))).toBe('REASON_REQUIRED');
+    expect(r.do({ type: 'cancel', userId: 'ketoan', reason: 'Trùng' }).state.status).toBe('cancelled');
+  });
+  it('đổi người xử lý, không giao việc duyệt cho người tạo', () => {
+    const r = new Run(payment(), paymentData(1));
+    expect(code(() => r.do({ type: 'reassign', userId: 'ketoan', from: 'quanly', to: 'nhanvien' }))).toBe('NOT_ALLOWED');
+    expect(r.do({ type: 'reassign', userId: 'ketoan', from: 'quanly', to: 'giamdoc' }).waiting).toEqual(['giamdoc']);
+  });
+  it('phiếu đã xong thì không làm gì thêm được', () => {
+    const r = new Run(payment(), paymentData(1)).press('quanly', 'Từ chối', { reason: 'x' });
+    expect(code(() => r.do({ type: 'cancel', userId: 'ketoan', reason: 'y' }))).toBe('NOT_ALLOWED');
+  });
+});

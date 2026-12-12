@@ -1,0 +1,68 @@
+import type { Duration } from './types';
+
+export interface Calendar {
+  /** 1 = thứ Hai … 7 = Chủ nhật. */
+  days: number[];
+  start: string;
+  end: string;
+  breakStart: string | null;
+  breakEnd: string | null;
+  /** YYYY-MM-DD theo giờ Việt Nam. */
+  holidays: string[];
+}
+
+export const defaultCalendar: Calendar = {
+  days: [1, 2, 3, 4, 5],
+  start: '08:00',
+  end: '17:00',
+  breakStart: '12:00',
+  breakEnd: '13:00',
+  holidays: [],
+};
+
+// Việt Nam cố định UTC+7, không đổi giờ theo mùa.
+const OFFSET = 7 * 60;
+const MIN = 60_000;
+const DAY = 24 * 60;
+const minutes = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+
+const shifts = (cal: Calendar): [number, number][] =>
+  cal.breakStart && cal.breakEnd
+    ? [[minutes(cal.start), minutes(cal.breakStart)], [minutes(cal.breakEnd), minutes(cal.end)]]
+    : [[minutes(cal.start), minutes(cal.end)]];
+
+const dayLength = (cal: Calendar) => shifts(cal).reduce((n, [a, b]) => n + (b - a), 0);
+const toMinutes = (cal: Calendar, d: Duration) => d.amount * (d.unit === 'day' ? dayLength(cal) : 60);
+
+function addMinutes(cal: Calendar, from: Date, amount: number): Date {
+  let left = amount;
+  const local = Math.ceil(from.getTime() / MIN) + OFFSET;
+  let day = Math.floor(local / DAY);
+  let cursor = local - day * DAY;
+  // Giới hạn 10 năm để lịch cấu hình sai không làm treo hệ thống.
+  for (let i = 0; i < 3660; i++, day++, cursor = 0) {
+    const date = new Date(day * DAY * MIN);
+    const weekday = date.getUTCDay() || 7;
+    if (!cal.days.includes(weekday) || cal.holidays.includes(date.toISOString().slice(0, 10))) continue;
+    for (const [a, b] of shifts(cal)) {
+      const begin = Math.max(a, cursor);
+      if (begin >= b) continue;
+      if (left <= b - begin) return new Date((day * DAY + begin + left - OFFSET) * MIN);
+      left -= b - begin;
+    }
+  }
+  throw new Error('Lịch làm việc không có ngày làm việc nào');
+}
+
+export const addWorkingTime = (cal: Calendar, from: Date, d: Duration) => addMinutes(cal, from, toMinutes(cal, d));
+
+/** Mốc nhắc khi còn 25% thời hạn, mốc hết hạn, mốc báo người phụ trách (quá hạn thêm 1 ngày làm việc). */
+export function reminderTimes(cal: Calendar, openedAt: Date, due: Duration) {
+  const total = toMinutes(cal, due);
+  const dueAt = addMinutes(cal, openedAt, total);
+  return {
+    remindAt: addMinutes(cal, openedAt, Math.floor(total * 0.75)),
+    dueAt,
+    escalateAt: addMinutes(cal, dueAt, dayLength(cal)),
+  };
+}
