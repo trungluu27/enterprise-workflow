@@ -66,7 +66,7 @@ Cập nhật phiên bản: sao lưu, `git pull`, rồi chạy lại lệnh `up -
 | Chạy lại sự kiện lỗi | `$C exec identity node_modules/.bin/tsx scripts/ops.ts retry` |
 | Danh bạ bên quy trình bị lệch | `$C exec identity node_modules/.bin/tsx scripts/ops.ts resync` |
 
-Sao lưu chạy lúc 2 giờ sáng, giữ 14 ngày trong `backups/` (đổi bằng `BACKUP_DIR` trong `.env.prod`). Thư mục này nằm cùng máy chủ, nên **cần chép định kỳ sang nơi khác**.
+Bản sao lưu đầu tiên chạy ngay khi khởi động, sau đó vào 2 giờ sáng hằng ngày, giữ 14 ngày trong `backups/` (đổi bằng `BACKUP_DIR` trong `.env.prod`). Thư mục này nằm cùng máy chủ, nên **cần chép định kỳ sang nơi khác**.
 
 Khôi phục:
 
@@ -77,7 +77,7 @@ $C run --rm backup $B restore /backups/<tệp .dump>
 $C up -d
 ```
 
-Trên Linux, thư mục `backups/` phải cho người dùng trong container (uid 1000) ghi: `mkdir -p backups && sudo chown 1000 backups`.
+`$C ps` hiện `backup` là `unhealthy` khi hơn 26 giờ chưa sao lưu được. Hãy xem tình trạng này định kỳ.
 
 ## Chưa có trong bản này
 

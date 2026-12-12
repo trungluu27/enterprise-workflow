@@ -38,6 +38,9 @@ export async function applyIdentityEvent(c: Tx, e: DomainEvent): Promise<void> {
       );
       return;
     }
+    case 'departments.all':
+      await c.query('UPDATE org_departments SET deleted = true, head_id = NULL WHERE tenant_id = $1 AND NOT (id = ANY($2))', [t, (e.payload as { ids: string[] }).ids]);
+      return;
     case 'department.deleted':
       await c.query('UPDATE org_departments SET deleted = true, head_id = NULL WHERE id = $1', [(e.payload as { id: string }).id]);
   }
@@ -56,6 +59,13 @@ export async function loadOrg(c: Tx): Promise<Org> {
     substitutes: Object.fromEntries(subs.rows.map((s) => [s.user_id, s.replacement_id])),
   };
 }
+
+/**
+ * Khóa tư vấn theo công ty. Thao tác giao việc giữ khóa chung; khóa người dùng giữ khóa riêng,
+ * nên không có việc nào được giao cho người bị khóa ngay sau lượt quét bàn giao.
+ */
+export const orgLock = (c: Tx, tenantId: string, mode: 'shared' | 'exclusive') =>
+  c.query(`SELECT pg_advisory_xact_lock${mode === 'shared' ? '_shared' : ''}(hashtext('org'), hashtext($1))`, [tenantId]);
 
 export async function loadCalendar(c: Tx): Promise<Calendar> {
   return (await c.query('SELECT calendar FROM org_companies LIMIT 1')).rows[0]?.calendar ?? defaultCalendar;

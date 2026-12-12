@@ -172,14 +172,18 @@ function Departments({ members, departments }: { members: Member[]; departments:
 
 function CalendarTab() {
   const q = useQuery({ queryKey: ['company'], queryFn: () => api<Company>('identity', '/company') });
-  if (!q.data) return q.error ? <ErrorNote error={q.error} /> : <Loading />;
+  // Form chép dữ liệu một lần lúc mở nên phải chờ bản vừa tải.
+  if (!q.data || (!q.isFetchedAfterMount && q.isFetching)) return q.error ? <ErrorNote error={q.error} /> : <Loading />;
   return <CalendarForm initial={q.data.calendar} />;
 }
 function CalendarForm({ initial }: { initial: Calendar }) {
   const toast = useToast();
+  const client = useQueryClient();
   const [c, setC] = useState(initial);
   const [day, setDay] = useState('');
-  const save = useMutation({ mutationFn: () => api('identity', '/company/calendar', { method: 'PUT', body: c }), onSuccess: () => toast('Đã lưu lịch làm việc') });
+  const save = useMutation({ mutationFn: () => api<{ calendar: Calendar }>('identity', '/company/calendar', { method: 'PUT', body: c }),
+    onSuccess: ({ calendar }) => { client.setQueryData<Company>(['company'], (old) => old && { ...old, calendar }); setC(calendar); toast('Đã lưu lịch làm việc'); },
+  });
   const time = (k: 'start' | 'end' | 'breakStart' | 'breakEnd', label: string) => <TextInput type="time" label={label} required value={c[k] ?? ''} onChange={(e) => setC({ ...c, [k]: e.target.value })} />;
   return (
     <form className="sheet max-w-2xl space-y-5 p-5" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>

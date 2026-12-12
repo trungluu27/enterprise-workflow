@@ -1,7 +1,7 @@
 import type { UserLockedPayload } from '@ew/contracts';
 import { handover, type Definition } from '@ew/engine';
-import type { DomainEvent, Tx } from '@ew/platform';
-import { applyIdentityEvent, loadOrg } from './org';
+import type { Db, DomainEvent, Tx } from '@ew/platform';
+import { applyIdentityEvent, loadOrg, orgLock } from './org';
 import { applyResult, type TicketRow } from './tickets';
 
 /** Điểm nhận mọi sự kiện từ service Tài khoản. */
@@ -15,6 +15,11 @@ export async function handleIdentityEvent(c: Tx, e: DomainEvent): Promise<void> 
 }
 
 async function lockUser(c: Tx, tenantId: string, p: UserLockedPayload) {
+  await orgLock(c, tenantId, 'exclusive');
+  const user = (await c.query('SELECT status, version FROM org_users WHERE id = $1', [p.userId])).rows[0];
+  // Sự kiện cũ chạy lại sau khi người này đã được mở khóa.
+  if (user && user.version > p.version && user.status !== 'locked') return;
+  await c.query("UPDATE org_users SET status = 'locked' WHERE id = $1", [p.userId]);
   await c.query(
     'INSERT INTO substitutes (user_id, tenant_id, replacement_id) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE SET replacement_id = EXCLUDED.replacement_id',
     [p.userId, tenantId, p.replacementId],
@@ -38,17 +43,40 @@ async function lockUser(c: Tx, tenantId: string, p: UserLockedPayload) {
     );
   }
 
+  await moveOpenTasks(c, p.userId);
+}
+
+async function moveOpenTasks(c: Tx, userId: string) {
   const org = await loadOrg(c);
   const tickets = await c.query<TicketRow>(
     `SELECT t.*, tp.owner_id, tp.name template_name, ver.definition FROM tickets t
      JOIN templates tp ON tp.id = t.template_id JOIN template_versions ver ON ver.id = t.version_id
      WHERE t.status IN ('running', 'needs_info') AND EXISTS (SELECT 1 FROM tasks k WHERE k.ticket_id = t.id AND k.user_id = $1 AND k.status = 'open')
      ORDER BY t.id FOR UPDATE OF t`,
-    [p.userId],
+    [userId],
   );
   for (const t of tickets.rows) {
-    const r = t.state && handover(t.definition, t.state, p.userId, { org, creatorId: t.creator_id, ownerId: t.owner_id });
-    if (r) await applyResult(c, t, r, org, { type: 'handover', from: p.userId });
-    else console.error(`[handover] phiếu ${t.code}: không tìm được người nhận việc của ${p.userId}`);
+    const r = t.state && handover(t.definition, t.state, userId, { org, creatorId: t.creator_id, ownerId: t.owner_id });
+    if (r) await applyResult(c, t, r, org, { type: 'handover', from: userId });
+    else console.error(`[handover] phiếu ${t.code}: không tìm được người nhận việc của ${userId}`);
+  }
+}
+
+/** Lưới an toàn: chuyển nốt việc còn kẹt ở người đã bị khóa, dù vì lý do gì. */
+export async function sweepLocked(db: Db) {
+  const stuck = await db.system(
+    async (c) =>
+      (
+        await c.query(
+          `SELECT DISTINCT k.tenant_id, k.user_id FROM tasks k JOIN org_users u ON u.id = k.user_id JOIN substitutes s ON s.user_id = k.user_id
+           WHERE k.status = 'open' AND u.status = 'locked'`,
+        )
+      ).rows,
+  );
+  for (const { tenant_id, user_id } of stuck) {
+    await db.tenant(tenant_id, async (c) => {
+      await orgLock(c, tenant_id, 'exclusive');
+      await moveOpenTasks(c, user_id);
+    });
   }
 }

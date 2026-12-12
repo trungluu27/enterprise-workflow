@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import {
   act, checkData, EngineError, formatMoney, reminderTimes, renderTitle, start,
@@ -6,7 +7,7 @@ import {
 import { conflict, CurrentUser, Db, forbidden, idOf, invalid, notFound, parse, type AuthUser, type Tx } from '@ew/platform';
 import { z } from 'zod';
 import { attachFiles } from './files';
-import { asActor, loadCalendar, loadOrg, notify, type Actor } from './org';
+import { asActor, loadCalendar, loadOrg, notify, orgLock, type Actor } from './org';
 import { canManage, canStart, getTemplate } from './templates';
 
 export type TicketStatus = 'draft' | TicketState['status'];
@@ -55,12 +56,20 @@ const taskView = (r: any) => ({
 });
 const brief = (t: TicketRow) => ({ id: t.id, code: t.code, title: t.title, status: t.status, nodeId: t.node_id, nodeName: t.node_name });
 
-/** Thao tác có mã chống trùng: lần sau cùng mã nhận lại kết quả cũ. Lần đầu lỗi thì giao dịch hủy, được thử lại. */
-async function once<T>(c: Tx, me: Actor, key: string | undefined, fn: () => Promise<T>): Promise<T> {
+/**
+ * Thao tác có mã chống trùng: cùng mã và cùng nội dung thì nhận lại kết quả cũ. Cùng mã nhưng nội dung khác nghĩa là
+ * lần trước đã thành công mà người dùng không biết, nên phải báo. Lần đầu lỗi thì giao dịch hủy, được thử lại.
+ */
+async function once<T>(c: Tx, me: Actor, key: string | undefined, request: unknown, fn: () => Promise<T>): Promise<T> {
   if (!key) return fn();
   if (key.length > 100) throw invalid('Mã chống trùng không hợp lệ.');
-  const first = await c.query('INSERT INTO idempotency (tenant_id, user_id, key) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [me.tenantId, me.id, key]);
-  if (!first.rowCount) return (await c.query('SELECT response FROM idempotency WHERE user_id = $1 AND key = $2', [me.id, key])).rows[0].response;
+  const hash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+  const first = await c.query('INSERT INTO idempotency (tenant_id, user_id, key, request) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [me.tenantId, me.id, key, hash]);
+  if (!first.rowCount) {
+    const old = (await c.query('SELECT request, response FROM idempotency WHERE user_id = $1 AND key = $2', [me.id, key])).rows[0];
+    if (old.request !== hash) throw conflict('KEY_REUSED', 'Lần gửi trước của bạn đã được ghi nhận, thao tác vừa rồi chưa được thực hiện. Hãy xem lại phiếu.');
+    return old.response;
+  }
   const out = await fn();
   await c.query('UPDATE idempotency SET response = $3 WHERE user_id = $1 AND key = $2', [me.id, key, JSON.stringify(out)]);
   return out;
@@ -117,8 +126,9 @@ export async function applyResult(c: Tx, t: TicketRow, r: Result, org: Org, acti
       );
       await c.query('INSERT INTO viewers (tenant_id, ticket_id, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [t.tenant_id, t.id, userId]);
     }
-    const type = !moved ? 'reassigned' : o.kind === 'supplement' ? 'returned' : 'task_assigned';
-    const body = type === 'returned' ? `Cần bổ sung: ${r.history.find((h) => h.type === 'returned')?.reason ?? ''}` : `Chờ bạn: ${o.name}`;
+    const back = r.history.find((h) => h.type === 'returned');
+    const type = !moved ? 'reassigned' : back ? 'returned' : 'task_assigned';
+    const body = !back ? `Chờ bạn: ${o.name}` : `${o.kind === 'supplement' ? 'Cần bổ sung' : back.button}: ${back.reason}`;
     await notify(c, t.tenant_id, { ...base, type, userIds: o.userIds, body }, actorId);
     if (moved && o.count === 10) {
       await notify(c, t.tenant_id, { ...base, type: 'reopened_often', userIds: [t.owner_id], body: `Bước "${o.name}" đã mở lại 10 lần` });
@@ -200,7 +210,7 @@ export class TicketsController {
   @Post('tickets')
   create(@CurrentUser() user: AuthUser, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ templateId: z.string() }), body);
-    return asActor(this.db, user, (c, me) => once(c, me, key, () => this.newDraft(c, me, b.templateId, {})));
+    return asActor(this.db, user, (c, me) => once(c, me, key, ['create', b], () => this.newDraft(c, me, b.templateId, {})));
   }
 
   private async newDraft(c: Tx, me: Actor, templateId: string, values: Data) {
@@ -228,13 +238,13 @@ export class TicketsController {
       return {
         ...brief(t), templateId: t.template_id, templateName: t.template_name, creatorId: t.creator_id, ownerId: t.owner_id,
         submittedAt: iso(t.submitted_at), finishedAt: iso(t.finished_at), since: iso(t.node_since),
-        definition: t.definition, data: t.state?.data ?? t.draft_data,
+        definition: t.definition, data: t.state?.data ?? fitDraft(t.definition, t.draft_data, await loadOrg(c)),
         tasks: tasks.map(taskView), myTask: mine ? taskView(mine) : null,
         history: history.map((r) => ({ id: r.id, at: iso(r.at), type: r.type, userId: r.user_id, nodeId: r.node_id, nodeName: r.node_name, button: r.button, reason: r.reason, details: r.details })),
         comments: comments.map((r) => ({ id: r.id, userId: r.user_id, body: r.body, fileIds: r.file_ids, createdAt: iso(r.created_at) })),
         files: files.map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, uploadedBy: f.uploaded_by, createdAt: iso(f.created_at) })),
         can: {
-          withdraw: open && t.creator_id === me.id && !Object.keys(t.state!.completions).length && !t.state!.slots.some((s) => s.status === 'done'),
+          withdraw: open && t.creator_id === me.id && !t.state!.progressed && !Object.keys(t.state!.completions).length && !t.state!.slots.some((s) => s.status === 'done'),
           manage: open && manages,
           copy: t.status !== 'draft' && t.creator_id === me.id,
         },
@@ -247,7 +257,7 @@ export class TicketsController {
     const b = parse(z.object({ data }), body);
     return asActor(this.db, user, async (c, me) => {
       const t = await this.ownDraft(c, me, ticketId);
-      const next = checkData(t.definition, startId(t.definition), {}, b.data, await loadOrg(c), { complete: false });
+      const next = checkData(t.definition, startId(t.definition), {}, known(t.definition, b.data), await loadOrg(c), { complete: false });
       await attachFiles(c, t, b.data, me);
       await c.query('UPDATE tickets SET draft_data = $2, updated_at = now() WHERE id = $1', [t.id, JSON.stringify(next)]);
       return { ok: true };
@@ -265,13 +275,14 @@ export class TicketsController {
   submit(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ data }), body);
     return asActor(this.db, user, (c, me) =>
-      once(c, me, key, async () => {
+      once(c, me, key, ['submit', ticketId, b], async () => {
+        await orgLock(c, me.tenantId, 'shared');
         const t = await this.ownDraft(c, me, ticketId);
         const template = await getTemplate(c, t.template_id);
         if (template.status !== 'active') throw conflict('NOT_ACTIVE', 'Quy trình này đang tạm dừng.');
         if (!canStart(me, template)) throw forbidden('Phòng ban của bạn không dùng quy trình này.');
         const org = await loadOrg(c);
-        const r = start(t.definition, b.data, { org, creatorId: me.id, ownerId: t.owner_id });
+        const r = start(t.definition, known(t.definition, b.data), { org, creatorId: me.id, ownerId: t.owner_id });
         await attachFiles(c, t, b.data, me);
         t.code = await nextCode(c, me.tenantId, t.template_id, template.code);
         await c.query("UPDATE tickets SET code = $2, version_id = $3, submitted_at = now(), draft_data = '{}' WHERE id = $1", [t.id, t.code, template.version_id]);
@@ -282,9 +293,10 @@ export class TicketsController {
   }
 
   /** Khóa dòng phiếu, chạy engine, lưu kết quả. */
-  private change(user: AuthUser, ticketId: string, key: string | undefined, build: (c: Tx, t: TicketRow, me: Actor) => Promise<Action>) {
+  private change(user: AuthUser, ticketId: string, key: string | undefined, request: unknown, build: (c: Tx, t: TicketRow, me: Actor) => Promise<Action>) {
     return asActor(this.db, user, (c, me) =>
-      once(c, me, key, async () => {
+      once(c, me, key, [ticketId, request], async () => {
+        await orgLock(c, me.tenantId, 'shared');
         const t = await getTicket(c, me, ticketId, true);
         if (!t.state) throw conflict('NOT_SENT', 'Phiếu này chưa được gửi.');
         const action = await build(c, t, me);
@@ -311,7 +323,7 @@ export class TicketsController {
   @Post('tickets/:id/act')
   act(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ taskId: z.string().optional(), buttonId: z.string(), data: data.optional(), reason }), body);
-    return this.change(user, ticketId, key, async (c, t, me) => {
+    return this.change(user, ticketId, key, ['act', b], async (c, t, me) => {
       await this.myOpenTask(c, t, me, b.taskId);
       return { type: 'button', userId: me.id, buttonId: b.buttonId, data: b.data, reason: b.reason };
     });
@@ -321,7 +333,7 @@ export class TicketsController {
   @Post('tickets/:id/resubmit')
   resubmit(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ taskId: z.string().optional(), data }), body);
-    return this.change(user, ticketId, key, async (c, t, me) => {
+    return this.change(user, ticketId, key, ['resubmit', b], async (c, t, me) => {
       await this.myOpenTask(c, t, me, b.taskId);
       return { type: 'resubmit', userId: me.id, data: b.data };
     });
@@ -330,14 +342,14 @@ export class TicketsController {
   @HttpCode(200)
   @Post('tickets/:id/withdraw')
   withdraw(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Headers('idempotency-key') key?: string) {
-    return this.change(user, ticketId, key, async (_c, _t, me) => ({ type: 'withdraw', userId: me.id }));
+    return this.change(user, ticketId, key, ['withdraw'], async (_c, _t, me) => ({ type: 'withdraw', userId: me.id }));
   }
 
   @HttpCode(200)
   @Post('tickets/:id/cancel')
   cancel(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ reason: z.string().max(2000) }), body);
-    return this.change(user, ticketId, key, async (_c, t, me) => {
+    return this.change(user, ticketId, key, ['cancel', b], async (_c, t, me) => {
       if (!canManage(me, t)) throw forbidden('Chỉ người phụ trách và Quản trị mới hủy được phiếu.');
       return { type: 'cancel', userId: me.id, reason: b.reason };
     });
@@ -347,7 +359,7 @@ export class TicketsController {
   @Post('tickets/:id/reassign')
   reassign(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Body() body: unknown, @Headers('idempotency-key') key?: string) {
     const b = parse(z.object({ from: z.uuid(), to: z.uuid() }), body);
-    return this.change(user, ticketId, key, async (_c, t, me) => {
+    return this.change(user, ticketId, key, ['reassign', b], async (_c, t, me) => {
       if (!canManage(me, t)) throw forbidden('Chỉ người phụ trách và Quản trị mới đổi được người xử lý.');
       return { type: 'reassign', userId: me.id, ...b };
     });
@@ -356,23 +368,12 @@ export class TicketsController {
   @Post('tickets/:id/copy')
   copy(@CurrentUser() user: AuthUser, @Param('id') ticketId: string, @Headers('idempotency-key') key?: string) {
     return asActor(this.db, user, (c, me) =>
-      once(c, me, key, async () => {
+      once(c, me, key, ['copy', ticketId], async () => {
         const t = await getTicket(c, me, ticketId);
         if (t.creator_id !== me.id) throw forbidden('Chỉ người tạo mới tạo lại được từ phiếu này.');
         const current = (await c.query('SELECT v.definition FROM templates tp JOIN template_versions v ON v.id = tp.version_id WHERE tp.id = $1', [t.template_id])).rows[0].definition as Definition;
-        const begin = startId(current);
-        const source = t.state?.data ?? t.draft_data;
-        const org = await loadOrg(c);
-        const values: Data = {};
-        for (const f of current.fields) {
-          if (f.type === 'file' || !f.fillAt.includes(begin) || source[f.id] == null) continue;
-          try {
-            // Form có thể đã đổi kiểu trường từ khi phiếu cũ được tạo; giá trị không còn hợp thì bỏ.
-            values[f.id] = checkData(current, begin, {}, { [f.id]: source[f.id] }, org, { complete: false })[f.id];
-          } catch (e) {
-            if (!(e instanceof EngineError)) throw e;
-          }
-        }
+        const values = fitDraft(current, t.state?.data ?? t.draft_data, await loadOrg(c));
+        for (const f of current.fields) if (f.type === 'file') delete values[f.id];
         return this.newDraft(c, me, t.template_id, values);
       }),
     );
@@ -385,7 +386,7 @@ export class TicketsController {
       body,
     );
     return asActor(this.db, user, (c, me) =>
-      once(c, me, key, async () => {
+      once(c, me, key, ['comment', ticketId, b], async () => {
         const t = await getTicket(c, me, ticketId);
         if (t.status === 'draft') throw conflict('NOT_SENT', 'Phiếu này chưa được gửi.');
         const mentioned = (await c.query("SELECT id FROM org_users WHERE id = ANY($1) AND status <> 'locked'", [b.mentions])).rows.map((r) => r.id as string);
@@ -408,6 +409,22 @@ export class TicketsController {
 }
 
 const startId = (d: Definition) => d.nodes.find((n) => n.type === 'start')!.id;
+/** Phiếu nháp luôn theo phiên bản mới nhất của quy trình: bỏ giá trị của trường không còn điền lúc tạo phiếu. */
+const known = (d: Definition, values: Data): Data =>
+  Object.fromEntries(Object.entries(values).filter(([id]) => d.fields.some((f) => f.id === id && f.fillAt.includes(startId(d)))));
+/** Như trên, và bỏ cả giá trị không còn hợp vì trường đã đổi kiểu hoặc đổi lựa chọn. */
+function fitDraft(d: Definition, source: Data, org: Org): Data {
+  const out: Data = {};
+  for (const [id, v] of Object.entries(known(d, source))) {
+    if (v == null) continue;
+    try {
+      out[id] = checkData(d, startId(d), {}, { [id]: v }, org, { complete: false })[id];
+    } catch (e) {
+      if (!(e instanceof EngineError)) throw e;
+    }
+  }
+  return out;
+}
 
 export const listQuery = z.object({
   scope: z.enum(['mine', 'todo', 'all']).default('all'),

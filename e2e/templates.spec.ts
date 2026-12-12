@@ -109,6 +109,46 @@ test('mua hàng: giám đốc yêu cầu báo giá lại, người tạo xác nh
   await expect(p.getByText('Phiếu hoàn thành', { exact: true })).toBeVisible();
 });
 
+test('phiếu nháp: để sau rồi mở lại vẫn còn đủ nội dung', async ({ page }) => {
+  await register(page);
+  await fromTemplate(page, 'Nghỉ phép', { 'Ai là hành chính?': 'Trần Giám Đốc' });
+  await newTicket(page, 'Nghỉ phép');
+  await page.getByLabel('Lý do').fill('Việc gia đình');
+  await page.getByRole('button', { name: 'Để sau' }).click();
+  const open = async () => {
+    await expect(page.getByText('Không có việc nào chờ bạn')).toBeVisible();
+    const tab = page.getByRole('tab', { name: 'Phiếu tôi tạo' });
+    if (await tab.isVisible()) await tab.click();
+    await page.getByRole('link', { name: /Nháp/ }).click();
+  };
+  await open();
+  await expect(page.getByLabel('Lý do')).toHaveValue('Việc gia đình');
+  await page.getByLabel('Số ngày').fill('2');
+  await page.getByRole('link', { name: 'Lượt' }).click();
+  await open();
+  await expect(page.getByLabel('Lý do')).toHaveValue('Việc gia đình');
+  await expect(page.getByLabel('Số ngày')).toHaveValue('2');
+});
+
+test('lịch làm việc: thêm ngày nghỉ hai lần không mất ngày trước', async ({ page }) => {
+  await register(page);
+  await page.goto('/cong-ty');
+  const add = async (day: string) => {
+    await page.getByRole('tab', { name: 'Lịch làm việc' }).click();
+    await page.getByLabel('Ngày nghỉ lễ').fill(day);
+    await page.getByRole('button', { name: 'Thêm ngày' }).click();
+    await page.getByRole('button', { name: 'Lưu lịch làm việc' }).click();
+    await expect(page.getByText('Đã lưu lịch làm việc').first()).toBeVisible();
+    await page.getByRole('tab', { name: 'Người dùng' }).click();
+  };
+  await add('2027-01-01');
+  await add('2027-04-30');
+  await page.reload();
+  await page.getByRole('tab', { name: 'Lịch làm việc' }).click();
+  await expect(page.getByText('01/01/2027')).toBeVisible();
+  await expect(page.getByText('30/04/2027')).toBeVisible();
+});
+
 test('nghỉ phép: hai bước, từ chối thì dừng', async ({ page, browser }) => {
   await register(page);
   const hr = await join(browser, page, 'Đỗ Hành Chính');

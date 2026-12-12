@@ -1,33 +1,12 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Patch, Post } from '@nestjs/common';
 import { defaultCalendar } from '@ew/engine';
 import { AppError, CurrentUser, Db, invalid, parse, Public, signAccess, type AuthUser, type Tx } from '@ew/platform';
 import { hash, verify } from '@node-rs/argon2';
 import { z } from 'zod';
+import { email, emailTaken, isDuplicate, password, personName, sha, token } from './links';
 import { emitCompany, emitUser, publicUser, type UserRow } from './model';
-
-export const email = z
-  .string()
-  .transform((s) => s.trim().toLowerCase())
-  .pipe(z.email('Email không hợp lệ.').max(200));
-export const personName = z.string().trim().min(1, 'Hãy nhập họ tên.').max(100, 'Họ tên quá dài.');
-const password = z.string().min(8, 'Mật khẩu cần ít nhất 8 ký tự.').max(200, 'Mật khẩu quá dài.');
-const token = z.string().min(1).max(200);
-
-const sha = (s: string) => createHash('sha256').update(s).digest('hex');
-const isDuplicate = (e: unknown) => (e as { code?: string }).code === '23505';
-export const emailTaken = () => new AppError(409, 'EMAIL_TAKEN', 'Email này đã được dùng.');
-export { isDuplicate };
-
-export async function createLink(c: Tx, u: { id: string; tenantId: string }, kind: 'invite' | 'reset') {
-  const value = randomBytes(32).toString('base64url');
-  // Đường dẫn mới thay thế mọi đường dẫn cũ cùng loại.
-  await c.query('UPDATE links SET used_at = now() WHERE user_id = $1 AND kind = $2 AND used_at IS NULL', [u.id, kind]);
-  await c.query(`INSERT INTO links (token_hash, tenant_id, user_id, kind, expires_at) VALUES ($1, $2, $3, $4, now() + $5::interval)`, [
-    sha(value), u.tenantId, u.id, kind, kind === 'invite' ? '7 days' : '24 hours',
-  ]);
-  return value;
-}
+import { asMember } from './people';
 
 async function issue(c: Tx, u: UserRow, family = randomUUID()) {
   const refreshToken = randomBytes(32).toString('base64url');
@@ -190,7 +169,7 @@ export class AuthController {
   @Patch('me')
   async update(@CurrentUser() me: AuthUser, @Body() body: unknown) {
     const b = parse(z.object({ name: personName.optional(), currentPassword: z.string().max(200).optional(), newPassword: password.optional() }), body);
-    return this.db.tenant(me.tenantId, async (c) => {
+    return asMember(this.db, me, async (c) => {
       const u = (await c.query<UserRow>('SELECT * FROM users WHERE id = $1 FOR UPDATE', [me.userId])).rows[0]!;
       if (b.newPassword) {
         if (!u.password_hash || !(await verify(u.password_hash, b.currentPassword ?? ''))) throw invalid('Mật khẩu hiện tại không đúng.');

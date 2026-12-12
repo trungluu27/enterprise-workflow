@@ -47,6 +47,27 @@ describe('sự kiện', () => {
     expect(n).toBe(0);
   });
 
+  it('sự kiện lỗi tạm thời được thử lại trước khi xử lý sự kiện sau, giữ đúng thứ tự', async () => {
+    const queue = `test-${randomUUID()}`;
+    const seen: number[] = [];
+    let fails = 2;
+    const consumer = startConsumer(db, queue, async (_c, e) => {
+      const n = (e.payload as { n: number }).n;
+      if (n === 1 && fails-- > 0) throw new Error('tạm lỗi');
+      seen.push(n);
+    }, 20);
+    const relay = new OutboxRelay(db, [queue]);
+    try {
+      for (const n of [1, 2]) await db.tenant(A, (c) => emit(c, { type: 'x', tenantId: A, payload: { n } }));
+      await relay.flush();
+      await waitFor(() => seen.length === 2);
+      expect(seen).toEqual([1, 2]);
+    } finally {
+      await consumer.close();
+      await relay.close();
+    }
+  });
+
   it('sự kiện giao hai lần chỉ được xử lý một lần', async () => {
     const queue = `test-${randomUUID()}`;
     const seen: DomainEvent[] = [];

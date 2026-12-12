@@ -36,12 +36,16 @@ export interface UserLockedPayload {
   replacementId: string;
   /** Người phụ trách mới cho các quy trình của người bị khóa. */
   ownerId: string;
+  /** version của người bị khóa lúc khóa; người này đã có bản mới hơn thì sự kiện không còn giá trị. */
+  version: number;
 }
 export interface IdentityEvents {
   'company.upserted': CompanyPayload;
   'user.upserted': UserPayload;
   'department.upserted': DepartmentPayload;
   'department.deleted': { id: string };
+  /** Danh sách đầy đủ khi đồng bộ lại; phòng không có trong danh sách là đã xóa. */
+  'departments.all': { ids: string[] };
   'user.locked': UserLockedPayload;
   'user.unlocked': { userId: string };
 }

@@ -4,8 +4,8 @@
 //   pnpm ops reset-link <email>     tạo đường dẫn đặt lại mật khẩu khi Quản trị duy nhất quên mật khẩu
 import { queues } from '../packages/contracts/src/index';
 import { Db, OutboxRelay } from '../packages/platform/src/index';
-import { createLink } from '../services/identity/src/auth';
-import { emitCompany, emitDepartment, emitUser, type DepartmentRow, type UserRow } from '../services/identity/src/model';
+import { createLink } from '../services/identity/src/links';
+import { emitCompany, emitDepartment, emitUser, publish, type DepartmentRow, type UserRow } from '../services/identity/src/model';
 
 const [command, arg] = process.argv.slice(2);
 const db = new Db(process.env.IDENTITY_DATABASE_URL!, 2);
@@ -15,8 +15,15 @@ try {
       const companies = (await c.query<{ id: string }>('SELECT id FROM companies')).rows;
       for (const { id } of companies) {
         await emitCompany(c, id);
-        for (const d of (await c.query<DepartmentRow>('SELECT * FROM departments WHERE tenant_id = $1', [id])).rows) await emitDepartment(c, d);
-        for (const u of (await c.query<UserRow>('SELECT * FROM users WHERE tenant_id = $1', [id])).rows) await emitUser(c, u);
+        const departments = (await c.query<DepartmentRow>('SELECT * FROM departments WHERE tenant_id = $1', [id])).rows;
+        for (const d of departments) await emitDepartment(c, d);
+        await publish(c, id, 'departments.all', { ids: departments.map((d) => d.id) });
+        const users = (await c.query<UserRow>('SELECT * FROM users WHERE tenant_id = $1', [id])).rows;
+        for (const u of users) await emitUser(c, u);
+        for (const u of users) {
+          if (u.status !== 'locked' || !u.replaced_by) continue;
+          await publish(c, id, 'user.locked', { userId: u.id, replacementId: u.replaced_by, ownerId: u.owner_after ?? u.replaced_by, version: u.version });
+        }
       }
       return companies.length;
     });

@@ -52,7 +52,7 @@ function TaskCard({ task }: { task: HomeTask }) {
       client.invalidateQueries({ queryKey: ['home'] });
     },
     onError: (e) => {
-      if (!(e instanceof ApiError) || e.status !== 409) return;
+      if (!(e instanceof ApiError) || e.status !== 409) return; // gồm cả KEY_REUSED
       renew();
       setAsk(null);
       toast(errorText(e), 'bad');

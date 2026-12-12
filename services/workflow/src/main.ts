@@ -2,7 +2,7 @@ import { queues } from '@ew/contracts';
 import { createApp, Db, OutboxRelay, startConsumer } from '@ew/platform';
 import { workflowModule } from './app';
 import { cleanup, scanDeadlines } from './deadlines';
-import { handleIdentityEvent } from './handover';
+import { handleIdentityEvent, sweepLocked } from './handover';
 import { createStorage } from './storage';
 
 const db = new Db(process.env.WORKFLOW_DATABASE_URL!, 20);
@@ -24,7 +24,7 @@ const every = (ms: number, name: string, fn: () => Promise<unknown>) => {
     busy = false;
   }, ms);
 };
-const timers = [every(30_000, 'nhắc hạn', () => scanDeadlines(db)), every(3600_000, 'dọn dẹp', () => cleanup(db, storage))];
+const timers = [every(30_000, 'nhắc hạn', () => scanDeadlines(db)), every(300_000, 'bàn giao', () => sweepLocked(db)), every(3600_000, 'dọn dẹp', () => cleanup(db, storage))];
 console.log('[workflow] sẵn sàng');
 
 for (const s of ['SIGINT', 'SIGTERM'] as const) {

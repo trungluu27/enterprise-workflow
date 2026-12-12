@@ -68,6 +68,20 @@ test('thả khối lên đường nối thì chèn vào giữa', async ({ page }
   await expect(node(page, 'Bước làm việc 2')).toBeVisible();
 });
 
+test('xóa trắng rồi gõ lại tên trường: tiêu đề phiếu đổi theo', async ({ page }) => {
+  await register(page);
+  await page.goto('/quy-trinh/moi');
+  await page.getByRole('radio', { name: /^Trang trắng/ }).click();
+  await page.getByLabel('Tên quy trình').fill('A');
+  await page.getByLabel('Mã', { exact: false }).last().fill('A');
+  await page.getByRole('button', { name: 'Tạo và mở để sửa' }).click();
+  await page.getByRole('button', { name: /^Nội dung \*/ }).click();
+  await page.getByLabel('Tên trường').fill('');
+  await page.getByLabel('Tên trường').pressSequentially('Lý do');
+  await page.getByLabel('Tên trường').blur();
+  await expect(page.getByLabel('Tiêu đề của mỗi phiếu')).toHaveValue('Phiếu {Lý do}');
+});
+
 test('hai tab cùng sửa: tab sau được báo, không ghi đè', async ({ page, context }) => {
   await register(page);
   await page.goto('/quy-trinh/moi');

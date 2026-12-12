@@ -1,8 +1,8 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Put } from '@nestjs/common';
 import { isDate } from '@ew/engine';
-import { conflict, CurrentUser, Db, forbidden, idOf, invalid, notFound, parse, type AuthUser, type Tx } from '@ew/platform';
+import { AppError, conflict, CurrentUser, Db, forbidden, idOf, invalid, notFound, parse, type AuthUser, type Role, type Tx } from '@ew/platform';
 import { z } from 'zod';
-import { createLink, email, emailTaken, isDuplicate, personName } from './auth';
+import { createLink, email, emailTaken, isDuplicate, personName } from './links';
 import { emitCompany, emitDepartment, emitUser, publicDepartment, publicUser, publish, type DepartmentRow, type UserRow } from './model';
 
 /** Hỏi service Quy trình xem một người có đang phụ trách quy trình nào không. */
@@ -13,12 +13,26 @@ const role = z.enum(['admin', 'designer', 'member']);
 const nullableId = z.uuid().nullable();
 const userFields = z.object({ name: personName, role, managerId: nullableId, departmentId: nullableId });
 
-const adminOnly = (me: AuthUser) => {
-  if (me.role !== 'admin') throw forbidden('Chỉ Quản trị mới làm được việc này.');
-};
+/** Mở giao dịch cho người đang dùng được. Đọc lại tình trạng trong cơ sở dữ liệu vì mã phiên có thể cũ tới 15 phút. */
+export const asMember = <T>(db: Db, me: AuthUser, fn: (c: Tx, role: Role) => Promise<T>) =>
+  db.tenant(me.tenantId, async (c) => {
+    const u = (await c.query('SELECT role, status FROM users WHERE id = $1', [me.userId])).rows[0];
+    if (u?.status !== 'active') throw new AppError(401, 'UNAUTHENTICATED', 'Phiên đăng nhập đã hết hạn.');
+    return fn(c, u.role);
+  });
 
-/** Khóa dòng công ty để các thao tác về người chạy lần lượt; tránh hai quản trị cuối cùng khóa lẫn nhau. */
-const serialize = (c: Tx, tenantId: string) => c.query('SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', [tenantId]);
+/**
+ * Thao tác của Quản trị. Khóa dòng công ty trước khi kiểm tra quyền để các thao tác về người chạy lần lượt:
+ * hai quản trị cuối không khóa lẫn nhau được, và người vừa bị khóa không chen kịp thao tác nào.
+ */
+const asAdmin = <T>(db: Db, me: AuthUser, fn: (c: Tx) => Promise<T>) =>
+  db.tenant(me.tenantId, async (c) => {
+    await c.query('SELECT 1 FROM companies WHERE id = $1 FOR UPDATE', [me.tenantId]);
+    const u = (await c.query('SELECT role, status FROM users WHERE id = $1', [me.userId])).rows[0];
+    if (u?.status !== 'active') throw new AppError(401, 'UNAUTHENTICATED', 'Phiên đăng nhập đã hết hạn.');
+    if (u.role !== 'admin') throw forbidden('Chỉ Quản trị mới làm được việc này.');
+    return fn(c);
+  });
 
 async function getUser(c: Tx, id: string): Promise<UserRow> {
   const u = (await c.query<UserRow>('SELECT * FROM users WHERE id = $1 FOR UPDATE', [idOf(id, 'người dùng')])).rows[0];
@@ -47,15 +61,14 @@ export class UsersController {
 
   @Get()
   list(@CurrentUser() me: AuthUser) {
-    return this.db.tenant(me.tenantId, async (c) => (await c.query<UserRow>('SELECT * FROM users ORDER BY status = \'locked\', name')).rows.map(publicUser));
+    return asMember(this.db, me, async (c) => (await c.query<UserRow>('SELECT * FROM users ORDER BY status = \'locked\', name')).rows.map(publicUser));
   }
 
   @Post()
   async invite(@CurrentUser() me: AuthUser, @Body() body: unknown) {
-    adminOnly(me);
     const b = parse(userFields.partial({ managerId: true, departmentId: true }).extend({ email }), body);
     try {
-      return await this.db.tenant(me.tenantId, async (c) => {
+      return await asAdmin(this.db, me, async (c) => {
         await checkRefs(c, b);
         const { rows } = await c.query<UserRow>(
           `INSERT INTO users (tenant_id, email, name, role, status, manager_id, department_id) VALUES ($1, $2, $3, $4, 'pending', $5, $6) RETURNING *`,
@@ -71,10 +84,8 @@ export class UsersController {
 
   @Patch(':id')
   async update(@CurrentUser() me: AuthUser, @Param('id') id: string, @Body() body: unknown, @Headers('authorization') auth: string) {
-    adminOnly(me);
     const b = parse(userFields.partial(), body);
-    return this.db.tenant(me.tenantId, async (c) => {
-      await serialize(c, me.tenantId);
+    return asAdmin(this.db, me, async (c) => {
       const u = await getUser(c, id);
       await checkRefs(c, b, u.id);
       if (b.role && b.role !== 'admin' && u.role === 'admin' && u.status === 'active') await keepOneAdmin(c, u.id);
@@ -101,8 +112,7 @@ export class UsersController {
   }
 
   private link(me: AuthUser, id: string, kind: 'invite' | 'reset') {
-    adminOnly(me);
-    return this.db.tenant(me.tenantId, async (c) => {
+    return asAdmin(this.db, me, async (c) => {
       const u = await getUser(c, id);
       if (u.status !== (kind === 'invite' ? 'pending' : 'active')) {
         throw conflict('WRONG_STATUS', kind === 'invite' ? 'Người này đã tham gia hoặc đã bị khóa.' : 'Chỉ đặt lại mật khẩu cho người đang hoạt động.');
@@ -114,8 +124,7 @@ export class UsersController {
   @HttpCode(200)
   @Post(':id/revoke-link')
   revoke(@CurrentUser() me: AuthUser, @Param('id') id: string) {
-    adminOnly(me);
-    return this.db.tenant(me.tenantId, async (c) => {
+    return asAdmin(this.db, me, async (c) => {
       const u = await getUser(c, id);
       await c.query('UPDATE links SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [u.id]);
       return { ok: true };
@@ -125,10 +134,8 @@ export class UsersController {
   @HttpCode(200)
   @Post(':id/lock')
   async lock(@CurrentUser() me: AuthUser, @Param('id') id: string, @Body() body: unknown, @Headers('authorization') auth: string) {
-    adminOnly(me);
     const b = parse(z.object({ replacementId: z.uuid('Hãy chọn người nhận bàn giao.'), ownerId: z.uuid().optional() }), body);
-    return this.db.tenant(me.tenantId, async (c) => {
-      await serialize(c, me.tenantId);
+    return asAdmin(this.db, me, async (c) => {
       const u = await getUser(c, id);
       if (u.status === 'locked') throw conflict('WRONG_STATUS', 'Người này đã bị khóa.');
       if (u.role === 'admin' && u.status === 'active') await keepOneAdmin(c, u.id);
@@ -153,10 +160,10 @@ export class UsersController {
         [u.id, next.id, u.manager_id],
       );
       const depts = await c.query<DepartmentRow>('UPDATE departments SET head_id = $2, version = version + 1 WHERE head_id = $1 RETURNING *', [u.id, next.id]);
-      const locked = await c.query<UserRow>("UPDATE users SET status = 'locked', version = version + 1 WHERE id = $1 RETURNING *", [u.id]);
+      const locked = await c.query<UserRow>("UPDATE users SET status = 'locked', version = version + 1, replaced_by = $2, owner_after = $3 WHERE id = $1 RETURNING *", [u.id, next.id, ownerId]);
       for (const row of [...moved.rows, ...locked.rows]) await emitUser(c, row);
       for (const row of depts.rows) await emitDepartment(c, row);
-      await publish(c, me.tenantId, 'user.locked', { userId: u.id, replacementId: next.id, ownerId });
+      await publish(c, me.tenantId, 'user.locked', { userId: u.id, replacementId: next.id, ownerId, version: locked.rows[0]!.version });
       return publicUser(locked.rows[0]!);
     });
   }
@@ -164,12 +171,11 @@ export class UsersController {
   @HttpCode(200)
   @Post(':id/unlock')
   unlock(@CurrentUser() me: AuthUser, @Param('id') id: string) {
-    adminOnly(me);
-    return this.db.tenant(me.tenantId, async (c) => {
+    return asAdmin(this.db, me, async (c) => {
       const u = await getUser(c, id);
       if (u.status !== 'locked') throw conflict('WRONG_STATUS', 'Người này không bị khóa.');
       const { rows } = await c.query<UserRow>(
-        "UPDATE users SET status = CASE WHEN password_hash IS NULL THEN 'pending' ELSE 'active' END, version = version + 1 WHERE id = $1 RETURNING *",
+        "UPDATE users SET status = CASE WHEN password_hash IS NULL THEN 'pending' ELSE 'active' END, version = version + 1, replaced_by = NULL, owner_after = NULL WHERE id = $1 RETURNING *",
         [u.id],
       );
       await emitUser(c, rows[0]!);
@@ -188,12 +194,11 @@ export class DepartmentsController {
 
   @Get()
   list(@CurrentUser() me: AuthUser) {
-    return this.db.tenant(me.tenantId, async (c) => (await c.query<DepartmentRow>('SELECT * FROM departments ORDER BY name')).rows.map(publicDepartment));
+    return asMember(this.db, me, async (c) => (await c.query<DepartmentRow>('SELECT * FROM departments ORDER BY name')).rows.map(publicDepartment));
   }
 
   @Post()
   create(@CurrentUser() me: AuthUser, @Body() body: unknown) {
-    adminOnly(me);
     const b = parse(departmentBody, body);
     return this.write(me, async (c) => {
       await checkRefs(c, { managerId: b.headId });
@@ -203,7 +208,6 @@ export class DepartmentsController {
 
   @Patch(':id')
   update(@CurrentUser() me: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    adminOnly(me);
     const b = parse(departmentBody.partial(), body);
     return this.write(me, async (c) => {
       await checkRefs(c, { managerId: b.headId });
@@ -216,7 +220,7 @@ export class DepartmentsController {
 
   private async write(me: AuthUser, run: (c: Tx) => Promise<{ rows: DepartmentRow[] }>) {
     try {
-      return await this.db.tenant(me.tenantId, async (c) => {
+      return await asAdmin(this.db, me, async (c) => {
         const d = (await run(c)).rows[0];
         if (!d) throw notFound('phòng ban');
         await emitDepartment(c, d);
@@ -229,8 +233,7 @@ export class DepartmentsController {
 
   @Delete(':id')
   remove(@CurrentUser() me: AuthUser, @Param('id') id: string) {
-    adminOnly(me);
-    return this.db.tenant(me.tenantId, async (c) => {
+    return asAdmin(this.db, me, async (c) => {
       if ((await c.query('SELECT 1 FROM users WHERE department_id = $1 LIMIT 1', [idOf(id, 'phòng ban')])).rowCount) {
         throw conflict('NOT_EMPTY', 'Phòng ban vẫn còn người. Hãy chuyển họ sang phòng khác trước.');
       }
@@ -260,14 +263,13 @@ export class CompanyController {
 
   @Get()
   get(@CurrentUser() me: AuthUser) {
-    return this.db.tenant(me.tenantId, async (c) => (await c.query('SELECT id, name, calendar FROM companies WHERE id = $1', [me.tenantId])).rows[0]);
+    return asMember(this.db, me, async (c) => (await c.query('SELECT id, name, calendar FROM companies WHERE id = $1', [me.tenantId])).rows[0]);
   }
 
   @Put('calendar')
   calendar(@CurrentUser() me: AuthUser, @Body() body: unknown) {
-    adminOnly(me);
     const cal = parse(calendarBody, body);
-    return this.db.tenant(me.tenantId, async (c) => {
+    return asAdmin(this.db, me, async (c) => {
       await c.query('UPDATE companies SET calendar = $2, version = version + 1 WHERE id = $1', [me.tenantId, JSON.stringify(cal)]);
       await emitCompany(c, me.tenantId);
       return { calendar: cal };

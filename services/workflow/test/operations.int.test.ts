@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cleanup, scanDeadlines } from '../src/deadlines';
 import { createStorage } from '../src/storage';
+import { sweepLocked } from '../src/handover';
 import { Harness, type Company, type Person } from './harness';
 
 const h = new Harness();
@@ -78,10 +79,22 @@ describe('thông báo theo sự việc', () => {
   });
 });
 
+describe('trả lại về một bước giữa', () => {
+  it('người nhận được báo lý do', async () => {
+    const co = await h.company();
+    const id = await h.submit(co, await h.process(co, 'payment', (d) => {
+      d.edges.find((e) => e.id === 'ke_toan_tra')!.to = 'quan_ly';
+    }));
+    await h.press(co.manager, id, 'Đồng ý');
+    await h.press(co.accountant, id, 'Trả lại', { reason: 'Xem lại giá' });
+    expect((await h.events('notify', co.id)).at(-1)).toMatchObject({ type: 'returned', userIds: [co.manager.id], body: 'Trả lại: Xem lại giá' });
+  });
+});
+
 describe('khóa người và bàn giao', () => {
   const lock = async (co: Company, who: Person, to: Person, owner = to) => {
     await h.event(co.id, 'user.upserted', { ...who.payload, status: 'locked', version: 9 });
-    await h.event(co.id, 'user.locked', { userId: who.id, replacementId: to.id, ownerId: owner.id });
+    await h.event(co.id, 'user.locked', { userId: who.id, replacementId: to.id, ownerId: owner.id, version: 9 });
   };
   const named = (co: () => Company, ids: () => string[], mode: 'any' | 'all' = 'any') => (d: { nodes: unknown[] }) => {
     Object.assign(d.nodes.find((n) => (n as StepNode).id === 'quan_ly') as StepNode, { mode, assignee: { kind: 'users', userIds: ids() } });
@@ -129,6 +142,40 @@ describe('khóa người và bàn giao', () => {
     const d = (await h.detail(co.other, id)).body;
     expect(d.myTask.kind).toBe('supplement');
     expect((await h.call(co.other, 'POST', `/tickets/${id}/resubmit`, { taskId: d.myTask.id, data: {} })).body.status).toBe('running');
+  });
+  it('sự kiện khóa tới trước bản cập nhật người dùng: việc vẫn được bàn giao', async () => {
+    const co = await h.company();
+    const id = await h.submit(co, await h.process(co));
+    await h.event(co.id, 'user.locked', { userId: co.manager.id, replacementId: co.other.id, ownerId: co.other.id, version: 9 });
+    expect((await h.detail(co.boss, id)).body.tasks.map((t: any) => t.userId)).toEqual([co.other.id]);
+  });
+  it('sự kiện khóa cũ chạy lại sau khi đã mở khóa thì bị bỏ qua', async () => {
+    const co = await h.company();
+    const id = await h.submit(co, await h.process(co));
+    await h.event(co.id, 'user.upserted', { ...co.manager.payload, status: 'active', version: 10 });
+    await h.event(co.id, 'user.locked', { userId: co.manager.id, replacementId: co.other.id, ownerId: co.other.id, version: 9 });
+    expect((await h.detail(co.boss, id)).body.tasks.map((t: any) => t.userId)).toEqual([co.manager.id]);
+  });
+  it('khóa người và gửi phiếu cùng lúc: không phiếu nào kẹt ở người bị khóa', async () => {
+    const co = await h.company();
+    const templateId = await h.process(co);
+    const ids = await Promise.all([...Array.from({ length: 6 }, () => h.submit(co, templateId)), lock(co, co.manager, co.other).then(() => '')]);
+    for (const id of ids.filter(Boolean)) expect((await h.detail(co.boss, id)).body.tasks.map((t: any) => t.userId)).toEqual([co.other.id]);
+  });
+  it('lượt quét định kỳ cứu việc còn kẹt ở người bị khóa', async () => {
+    const co = await h.company();
+    const id = await h.submit(co, await h.process(co));
+    await h.event(co.id, 'user.upserted', { ...co.manager.payload, status: 'locked', version: 9 });
+    await h.test.db.tenant(co.id, (c) => c.query('INSERT INTO substitutes (user_id, tenant_id, replacement_id) VALUES ($1, $2, $3)', [co.manager.id, co.id, co.other.id]));
+    await sweepLocked(h.test.db);
+    expect((await h.detail(co.boss, id)).body.tasks.map((t: any) => t.userId)).toEqual([co.other.id]);
+  });
+  it('đồng bộ lại bỏ phòng ban không còn tồn tại', async () => {
+    const co = await h.company();
+    const [a, b] = ['00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b'].map((x) => co.id.slice(0, 24) + x.slice(24));
+    for (const id of [a, b]) await h.event(co.id, 'department.upserted', { id, name: id, headId: null, version: 1 });
+    await h.event(co.id, 'departments.all', { ids: [a] });
+    expect((await h.call(co.boss, 'GET', '/org')).body.departments.map((d: any) => d.id)).toEqual([a]);
   });
   it('mở khóa: việc mới về người cũ, việc đã bàn giao ở lại', async () => {
     let co!: Company;

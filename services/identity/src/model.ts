@@ -13,6 +13,8 @@ export interface UserRow {
   department_id: string | null;
   joined_at: Date | null;
   version: number;
+  replaced_by: string | null;
+  owner_after: string | null;
 }
 export interface DepartmentRow {
   id: string;

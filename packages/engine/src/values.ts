@@ -7,6 +7,12 @@ export function parseMoney(text: string): number | null {
   const n = Number(s.replace(/[.,]/g, ''));
   return Number.isSafeInteger(n) ? n : null;
 }
+/** Đọc số kiểu Việt Nam: dấu phẩy là thập phân, dấu chấm ngăn nghìn. "0.125" và "1.5" vẫn hiểu là số lẻ. */
+export function parseNumber(text: string): number | null {
+  const s = text.trim();
+  const plain = /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(s) ? s.replaceAll('.', '').replace(',', '.') : s.replace(',', '.');
+  return /^-?\d+(\.\d+)?$/.test(plain) && Number.isFinite(Number(plain)) ? Number(plain) : null;
+}
 export const formatMoney = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 export const formatNumber = (n: number) => {
   const [int = '0', frac] = String(n).split('.');
@@ -152,7 +158,7 @@ export function displayValue(field: Field, v: unknown, org: Pick<Org, 'users'>):
   }
 }
 
-export const titleTokens = (template: string) => [...template.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1]!.trim());
+export const titleTokens = (template: string) => [...template.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]!.trim());
 
 export function renderTitle(def: Definition, data: Data, org: Pick<Org, 'users'>): string {
   return def.titleTemplate

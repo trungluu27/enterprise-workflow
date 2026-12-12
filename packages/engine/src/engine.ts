@@ -60,10 +60,18 @@ class Turn {
     return e.to;
   }
 
-  /** Giá trị các trường quan trọng đã có lúc này. */
-  snapshot(): Data {
+  /**
+   * Các trường quan trọng như người xử lý nhìn thấy lúc này. Trường để trống dù đã qua nơi điền được ghi là null,
+   * để việc điền thêm về sau (ví dụ số tài khoản) cũng tính là thay đổi. Trường của bước chưa tới thì bỏ qua.
+   */
+  snapshot(nodeId: string): Data {
+    const passed = (id: string) => id === nodeId || !!this.state.completions[id] || this.def.nodes.some((n) => n.id === id && n.type === 'start');
     const out: Data = {};
-    for (const f of this.def.fields) if (f.important && !isEmpty(this.state.data[f.id])) out[f.id] = this.state.data[f.id];
+    for (const f of this.def.fields) {
+      if (!f.important) continue;
+      if (!isEmpty(this.state.data[f.id])) out[f.id] = this.state.data[f.id];
+      else if (f.fillAt.some(passed)) out[f.id] = null;
+    }
     return out;
   }
 
@@ -194,7 +202,7 @@ export function act(def: Definition, state: TicketState, action: Action, ctx: Co
   switch (action.type) {
     case 'withdraw': {
       if (action.userId !== ctx.creatorId) throw new EngineError('NOT_ALLOWED', 'Chỉ người tạo mới thu hồi được phiếu.');
-      if (Object.keys(s.completions).length || s.slots.some((x) => x.status === 'done')) {
+      if (s.progressed || Object.keys(s.completions).length || s.slots.some((x) => x.status === 'done')) {
         throw new EngineError('NOT_ALLOWED', 'Đã có người xử lý phiếu nên không thu hồi được. Hãy nhờ người phụ trách hủy.');
       }
       turn.finish('cancelled');
@@ -259,13 +267,14 @@ export function act(def: Definition, state: TicketState, action: Action, ctx: Co
       s.data = checkData(def, n.id, s.data, action.data ?? {}, ctx.org, { complete: true });
       const reason = action.reason?.trim().slice(0, 2000) || undefined;
       turn.history.push({ type: 'acted', ...entry, reason });
-      Object.assign(slot, { status: 'done', snapshot: turn.snapshot() });
+      Object.assign(slot, { status: 'done', snapshot: turn.snapshot(n.id) });
       if (n.mode === 'all' && s.slots.some((x) => x.status === 'open')) return turn.result;
       s.completions[n.id] = {
         buttonId: button.id,
-        snapshot: turn.snapshot(),
+        snapshot: turn.snapshot(n.id),
         userIds: s.slots.filter((x) => x.status === 'done').map((x) => x.userId),
       };
+      s.progressed = true;
       turn.leave(n.id, button.id);
       return turn.result;
     }

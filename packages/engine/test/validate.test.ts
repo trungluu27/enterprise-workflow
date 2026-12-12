@@ -101,6 +101,7 @@ describe('kiểm tra sơ đồ', () => {
   });
   it('tiêu đề nhắc tới trường không tồn tại; nhãn trùng', () => {
     expect(codes((d) => { d.titleTemplate = 'Phiếu {Không có}'; })).toContain('TITLE_UNKNOWN_FIELD');
+    expect(codes((d) => { d.titleTemplate = 'Phiếu {}'; })).toContain('TITLE_UNKNOWN_FIELD');
     expect(codes((d) => { d.fields[0]!.label = d.fields[1]!.label; })).toContain('DUPLICATE_LABEL');
   });
   it('sơ đồ hỏng không làm bộ kiểm tra sập', () => {

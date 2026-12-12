@@ -67,7 +67,7 @@ export function PublishTab({ t, def, issues, onIssue, save, revision }: Props) {
 function Settings({ t, onSaved }: { t: TemplateDetail; onSaved: () => void }) {
   const { org } = useSession();
   const toast = useToast();
-  const [departments, setDepartments] = useState<string[] | null>(t.departmentIds);
+  const [departments, setDepartments] = useState<string[] | null>(t.departmentIds && t.departmentIds.filter((id) => org.departments.some((d) => d.id === id)));
   const save = useMutation({
     mutationFn: (body: object) => api<TemplateInfo>('workflow', `/templates/${t.id}`, { method: 'PATCH', body }),
     onSuccess: () => { toast('Đã lưu thông tin chung'); onSaved(); },

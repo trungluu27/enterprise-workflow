@@ -101,6 +101,42 @@ describe('bấm đồng thời và gửi trùng', () => {
   });
 });
 
+describe('mã chống trùng gắn với nội dung', () => {
+  it('gửi lại với số tiền khác: báo rõ, không giả vờ đã nhận', async () => {
+    const { co, templateId } = await setup();
+    const made = await h.call(co.staff, 'POST', '/tickets', { templateId });
+    const key = randomUUID();
+    const data = await h.paymentData(co.staff, 24_500_000);
+    expect((await h.call(co.staff, 'POST', `/tickets/${made.body.id}/submit`, { data }, key)).status).toBe(200);
+    const again = await h.call(co.staff, 'POST', `/tickets/${made.body.id}/submit`, { data: { ...data, so_tien: 20_000_000 } }, key);
+    expect([again.status, again.body.code]).toEqual([409, 'KEY_REUSED']);
+  });
+  it('đã Đồng ý rồi bấm Từ chối với cùng mã thì không báo thành công', async () => {
+    const { co, templateId } = await setup();
+    const id = await h.submit(co, templateId);
+    const key = randomUUID();
+    const taskId = (await h.detail(co.manager, id)).body.myTask.id;
+    expect((await h.call(co.manager, 'POST', `/tickets/${id}/act`, { taskId, buttonId: 'quan_ly_tiep' }, key)).status).toBe(200);
+    expect((await h.call(co.manager, 'POST', `/tickets/${id}/act`, { taskId, buttonId: 'quan_ly_tuchoi', reason: 'x' }, key)).body.code).toBe('KEY_REUSED');
+  });
+});
+
+describe('nháp khi quy trình đổi', () => {
+  it('bản mới bỏ một trường thì phiếu nháp cũ vẫn lưu và gửi được', async () => {
+    const { co, templateId } = await setup();
+    const made = await h.call(co.staff, 'POST', '/tickets', { templateId });
+    const data = { ...(await h.paymentData(co.staff, 5)), han_thanh_toan: '2026-12-30' };
+    await h.call(co.staff, 'PUT', `/tickets/${made.body.id}/draft`, { data });
+    const t = (await h.call(co.accountant, 'GET', `/templates/${templateId}`)).body;
+    t.draft.fields = t.draft.fields.filter((f: any) => f.id !== 'han_thanh_toan');
+    await h.call(co.accountant, 'PUT', `/templates/${templateId}/draft`, { revision: t.revision, definition: t.draft });
+    expect((await h.call(co.accountant, 'POST', `/templates/${templateId}/publish`, { revision: t.revision + 1 })).status).toBe(200);
+    expect((await h.detail(co.staff, made.body.id)).body.data.han_thanh_toan).toBeUndefined();
+    expect((await h.call(co.staff, 'PUT', `/tickets/${made.body.id}/draft`, { data })).status).toBe(200);
+    expect((await h.call(co.staff, 'POST', `/tickets/${made.body.id}/submit`, { data })).status).toBe(200);
+  });
+});
+
 describe('ai xem và làm được gì', () => {
   it('người ngoài cuộc và công ty khác nhận 404', async () => {
     const { co, templateId } = await setup();

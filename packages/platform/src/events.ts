@@ -55,8 +55,6 @@ export class OutboxRelay {
         for (const q of this.queues) {
           await q.add(r.type, event, {
             jobId: r.id,
-            attempts: 5,
-            backoff: { type: 'exponential', delay: 1000 },
             removeOnComplete: 1000,
             removeOnFail: false, // hàng lỗi, chạy lại bằng scripts/retry-failed.ts
           });
@@ -75,20 +73,32 @@ export class OutboxRelay {
   }
 }
 
-/** Nhận sự kiện trong giao dịch của đúng công ty; mã sự kiện đã xử lý thì bỏ qua. */
-export function startConsumer(db: Db, queue: string, handler: (c: Tx, e: DomainEvent) => Promise<void>) {
+const ATTEMPTS = 5;
+/**
+ * Nhận sự kiện trong giao dịch của đúng công ty; mã sự kiện đã xử lý thì bỏ qua.
+ * Thử lại ngay tại chỗ thay vì xếp lại hàng, để sự kiện sau không vượt lên trước sự kiện đang lỗi.
+ */
+export function startConsumer(db: Db, queue: string, handler: (c: Tx, e: DomainEvent) => Promise<void>, retryMs = 1000) {
   const redis = connect();
   const worker = new Worker<DomainEvent>(
     queue,
     async ({ data }) => {
-      await db.tenant(data.tenantId, async (c) => {
-        const first = await c.query('INSERT INTO processed_events (id) VALUES ($1) ON CONFLICT DO NOTHING', [data.id]);
-        if (first.rowCount) await handler(c, data);
-      });
+      for (let n = 1; ; n++) {
+        try {
+          return await db.tenant(data.tenantId, async (c) => {
+            const first = await c.query('INSERT INTO processed_events (id) VALUES ($1) ON CONFLICT DO NOTHING', [data.id]);
+            if (first.rowCount) await handler(c, data);
+          });
+        } catch (e) {
+          console.error(`[${queue}] ${data.type} ${data.id} lỗi lần ${n}: ${(e as Error).message}`);
+          if (n >= ATTEMPTS) throw e;
+          await new Promise((r) => setTimeout(r, retryMs * 2 ** (n - 1)));
+        }
+      }
     },
     { connection: redis, concurrency: 1 },
   );
-  worker.on('failed', (job, e) => console.error(`[${queue}] ${job?.name} ${job?.id} lỗi lần ${job?.attemptsMade}: ${e.message}`));
+  worker.on('failed', (job) => console.error(`[${queue}] ${job?.name} ${job?.id} vào hàng lỗi, chạy lại bằng: pnpm ops retry`));
   worker.on('error', (e) => console.error(`[${queue}]`, e.message));
   return {
     async close() {

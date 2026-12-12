@@ -1,6 +1,6 @@
 'use client';
 import { nodeName, START, type Column, type ColumnType, type Definition, type Field, type FieldType, type Issue } from '@ew/engine';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { conditionFields, isStep, newId, patchField, renameField, toggleFill } from '@/lib/edit';
 import type { Commit } from './designer';
 import { Button, Check, cx, SelectInput, TextInput } from './kit';
@@ -63,6 +63,19 @@ export function FieldsTab({ def, commit, issues }: { def: Definition; commit: Co
   );
 }
 
+/** Tên trường chỉ ghi vào bản nháp khi gõ xong, vì tiêu đề phiếu đổi theo tên và tên gõ dở có thể trống hoặc trùng. */
+function LabelInput({ f, def, commit }: { f: Field; def: Definition; commit: Commit }) {
+  const [text, setText] = useState(f.label);
+  useEffect(() => setText(f.label), [f.label]);
+  const clean = text.replace(/[{}]/g, '').trim();
+  const taken = def.fields.some((x) => x.id !== f.id && x.label.trim().toLowerCase() === clean.toLowerCase());
+  const save = () => {
+    if (!clean || taken) setText(f.label);
+    else if (clean !== f.label) commit((d) => renameField(d, f.id, clean));
+  };
+  return <TextInput label="Tên trường" value={text} maxLength={200} error={!clean ? 'Hãy nhập tên trường.' : taken ? 'Đã có trường tên này.' : undefined} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />;
+}
+
 function FieldEditor({ f, def, commit, locked, onRemove }: { f: Field; def: Definition; commit: Commit; locked: boolean; onRemove: () => void }) {
   const set = (patch: Partial<Field>, merge?: string) => commit((d) => patchField(d, f.id, patch), merge);
   const setType = (type: FieldType) => {
@@ -79,7 +92,7 @@ function FieldEditor({ f, def, commit, locked, onRemove }: { f: Field; def: Defi
   return (
     <div className="space-y-4 border-t border-line bg-desk/30 px-4 py-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextInput label="Tên trường" value={f.label} maxLength={200} onChange={(e) => commit((d) => renameField(d, f.id, e.target.value.replace(/[{}]/g, '')), `label:${f.id}`)} />
+        <LabelInput f={f} def={def} commit={commit} />
         <SelectInput label="Loại" value={f.type} disabled={locked} hint={locked ? 'Đang dùng trong điều kiện nên không đổi được loại.' : undefined} onChange={(e) => setType(e.target.value as FieldType)}>{Object.entries(typeNames).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</SelectInput>
       </div>
       {f.type === 'select' && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWorkingTime, checkData, defaultCalendar, EngineError, formatMoney, parseMoney, reminderTimes, renderTitle, tableSum } from '../src/index';
+import { addWorkingTime, checkData, defaultCalendar, EngineError, formatMoney, parseMoney, parseNumber, reminderTimes, renderTitle, tableSum } from '../src/index';
 import { org, payment, paymentData } from './fixtures';
 
 const vn = (s: string) => new Date(`${s}:00+07:00`);
@@ -41,6 +41,13 @@ describe('tiền', () => {
   it('hiện theo kiểu Việt Nam', () => {
     expect(formatMoney(24_500_000)).toBe('24.500.000');
   });
+});
+
+describe('số', () => {
+  it.each([['1,5', 1.5], ['1.500', 1500], ['1.234.567,5', 1234567.5], ['0.125', 0.125], ['1.5', 1.5], ['12', 12], ['-3', -3]])('%s', (s, n) => {
+    expect(parseNumber(s)).toBe(n);
+  });
+  it.each(['', 'abc', '1.2.3', '1,2,3'])('không đoán mò: "%s"', (s) => expect(parseNumber(s)).toBeNull());
 });
 
 describe('dữ liệu form', () => {

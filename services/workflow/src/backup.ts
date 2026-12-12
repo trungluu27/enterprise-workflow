@@ -4,7 +4,7 @@
 //   backup.ts restore <tệp .dump>   khôi phục cơ sở dữ liệu và các tệp còn thiếu (dừng các service trước)
 import { execFile } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, stat, utimes } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
@@ -15,6 +15,8 @@ const run = promisify(execFile);
 const dir = process.env.BACKUP_DIR_INSIDE ?? '/backups';
 const filesDir = join(dir, 'files');
 const KEEP_DAYS = 14;
+/** Ghi lúc sao lưu thành công gần nhất; kiểm tra sức khỏe của container dựa vào tệp này. */
+const marker = join(dir, '.last-success');
 const Bucket = process.env.S3_BUCKET!;
 const db = process.env.ADMIN_DATABASE_URL!;
 const s3 = new S3Client({
@@ -66,6 +68,7 @@ async function backup() {
   // Luôn giữ bản mới nhất, kể cả khi đồng hồ máy chủ sai.
   for (const f of dumps.slice(0, -1)) if ((await stat(join(dir, f))).mtimeMs < limit) await rm(join(dir, f));
   for await (const key of walk(filesDir)) if (!live.has(key) && (await stat(join(filesDir, key))).mtimeMs < limit) await rm(join(filesDir, key));
+  await writeFile(marker, new Date().toISOString());
   console.log(`[sao lưu] ${name}, ${live.size} tệp (${copied} tệp mới)`);
 }
 
@@ -88,6 +91,11 @@ if (command === 'once') await backup();
 else if (command === 'restore' && arg) await restore(arg);
 else if (command === 'schedule') {
   for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => process.exit(0));
+  // Không ghi được thì dừng hẳn để lỗi hiện ngay trong "docker compose ps".
+  await writeFile(join(dir, '.write-test'), '');
+  await rm(join(dir, '.write-test'));
+  // Máy chủ mới hoặc vừa tắt lâu: sao lưu ngay, không chờ tới đêm.
+  if (Date.now() - ((await exists(marker))?.mtimeMs ?? 0) > 26 * 3600_000) await backup().catch((e: Error) => console.error('[sao lưu] LỖI:', e.message));
   console.log('[sao lưu] chờ tới 2 giờ sáng hằng ngày');
   for (;;) {
     const vn = new Date(Date.now() + 7 * 3600_000);

@@ -133,6 +133,8 @@ export interface TicketState {
   partials: Record<string, Slot[]>;
   openCounts: Record<string, number>;
   rework: { target: string; returner: string } | null;
+  /** Đã từng có bước hoàn thành; không mất đi khi bị trả lại. */
+  progressed?: boolean;
 }
 
 export type Action =

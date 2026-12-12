@@ -1,9 +1,9 @@
 'use client';
 import {
-  displayValue, formatMoney, formatNumber, isEmpty, parseMoney, tableSum,
+  displayValue, formatMoney, formatNumber, isEmpty, parseMoney, parseNumber, tableSum,
   type Column, type Data, type Definition, type Field, type OrgUser,
 } from '@ew/engine';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, errorText } from '@/lib/api';
 import type { FileInfo } from '@/lib/types';
 import { Button, cx, Labeled, TextArea, TextInput, useToast } from './kit';
@@ -45,21 +45,17 @@ export function MoneyInput({ value, onChange, ...a11y }: A11y & { value: number 
 /** Ô số: nhận dấu phẩy thập phân kiểu Việt Nam. */
 export function NumberInput({ value, onChange, ...a11y }: A11y & { value: number | null; onChange: (v: number | null) => void }) {
   const [text, setText] = useState(value === null ? '' : formatNumber(value));
-  const read = (t: string) => {
-    const s = t.trim().replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
-    return s && Number.isFinite(Number(s)) ? Number(s) : null;
-  };
   const last = useRef(value);
   useEffect(() => {
     if (value !== last.current) setText(value === null ? '' : formatNumber(value));
     last.current = value;
   }, [value]);
-  const bad = text.trim() !== '' && read(text) === null;
+  const bad = text.trim() !== '' && parseNumber(text) === null;
   return (
     <>
       <input
         {...a11y} className="input text-right tabular-nums" inputMode="decimal" autoComplete="off" value={text} aria-invalid={bad || a11y['aria-invalid']}
-        onChange={(e) => { setText(e.target.value); last.current = read(e.target.value); onChange(last.current); }}
+        onChange={(e) => { setText(e.target.value); last.current = parseNumber(e.target.value); onChange(last.current); }}
         onBlur={() => value !== null && setText(formatNumber(value))}
       />
       {bad && <span role="alert" className="mt-1 block text-sm text-stamp">Chỉ nhập số, ví dụ 1,5.</span>}
@@ -89,6 +85,13 @@ export function FileLink({ file }: { file: FileInfo }) {
       <span className="shrink-0 text-sm text-muted">{size(file.size)}</span>
     </button>
   );
+}
+
+/** Đếm số ô đang tải tệp; chỉ hết bận khi mọi ô đều xong. */
+export function useUploading() {
+  const [count, setCount] = useState(0);
+  const onBusy = useCallback((busy: boolean) => setCount((n) => n + (busy ? 1 : -1)), []);
+  return { uploading: count > 0, onBusy };
 }
 
 export type Upload = (file: File) => Promise<FileInfo>;

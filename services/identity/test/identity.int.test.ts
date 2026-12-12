@@ -190,7 +190,7 @@ describe('sửa và khóa người dùng', () => {
     expect(depts.find((x) => x.id === d.body.id)!.headId).toBe(next.id);
     expect((await call('POST', '/auth/refresh', { refreshToken: boss.refresh })).status).toBe(401);
     expect((await call('POST', '/auth/login', { email: boss.email, password: PASS })).status).toBe(401);
-    expect(await events('user.locked')).toContainEqual({ userId: boss.id, replacementId: next.id, ownerId: next.id });
+    expect(await events('user.locked')).toContainEqual({ userId: boss.id, replacementId: next.id, ownerId: next.id, version: expect.any(Number) });
     expect((await call('POST', `/users/${boss.id}/unlock`, {}, c.token)).status).toBe(200);
     expect((await call('POST', '/auth/login', { email: boss.email, password: PASS })).status).toBe(200);
   });
@@ -209,7 +209,27 @@ describe('sửa và khóa người dùng', () => {
     expect((await call('PATCH', `/users/${owner.id}`, { role: 'member' }, c.token)).body.code).toBe('OWNS_TEMPLATES');
     const r = await call('POST', `/users/${owner.id}/lock`, { replacementId: plain.id, ownerId: c.id }, c.token);
     expect(r.status).toBe(200);
-    expect(await events('user.locked')).toContainEqual({ userId: owner.id, replacementId: plain.id, ownerId: c.id });
+    expect(await events('user.locked')).toContainEqual({ userId: owner.id, replacementId: plain.id, ownerId: c.id, version: expect.any(Number) });
+  });
+});
+
+describe('quyền lấy theo tình trạng hiện tại, không theo mã phiên cũ', () => {
+  it('quản trị vừa bị khóa không tự mở khóa, không lấy được đường dẫn mật khẩu của người khác', async () => {
+    const c = await company();
+    const bad = await joined(c.token, { role: 'admin' });
+    expect((await call('POST', `/users/${bad.id}/lock`, { replacementId: c.id }, c.token)).status).toBe(200);
+    expect((await call('POST', `/users/${bad.id}/unlock`, {}, bad.token)).status).toBe(401);
+    expect((await call('POST', `/users/${c.id}/reset-link`, {}, bad.token)).status).toBe(401);
+    expect((await call('GET', '/users', undefined, bad.token)).status).toBe(401);
+    expect((await call('PATCH', '/me', { name: 'x' }, bad.token)).status).toBe(401);
+  });
+  it('quản trị vừa bị hạ quyền không tự nâng lại', async () => {
+    const c = await company();
+    const ex = await joined(c.token, { role: 'admin' });
+    await call('PATCH', `/users/${ex.id}`, { role: 'member' }, c.token);
+    expect((await call('PATCH', `/users/${ex.id}`, { role: 'admin' }, ex.token)).status).toBe(403);
+    expect((await call('POST', '/departments', { name: 'Kho' }, ex.token)).status).toBe(403);
+    expect((await call('PUT', '/company/calendar', { days: [1], start: '08:00', end: '17:00', breakStart: null, breakEnd: null, holidays: [] }, ex.token)).status).toBe(403);
   });
 });
 

@@ -5,6 +5,7 @@ import { Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, useNodesSt
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { addButton, addNode, arrange, canConnect, connect, isStep, lockConditionFields, newId, patchNode, removeButton, removeEdge, removeNode, renameButton, setButtonKind, toggleFill, type NewNode } from '@/lib/edit';
+import { savesSettled, trackSave } from '@/lib/pending';
 import { useSession } from '@/lib/session';
 import type { TemplateDetail } from '@/lib/types';
 import { FieldsTab } from './designer-fields';
@@ -14,7 +15,7 @@ import { MoneyInput, NumberInput } from './form';
 import { Button, Check, cx, ErrorNote, Loading, PageHead, SelectInput, Tag, TextInput, useToast } from './kit';
 
 export function DesignerPage({ id }: { id: string }) {
-  const q = useQuery({ queryKey: ['template', id], queryFn: () => api<TemplateDetail>('workflow', `/templates/${id}`), staleTime: Infinity, refetchOnWindowFocus: false });
+  const q = useQuery({ queryKey: ['template', id], queryFn: () => savesSettled(id).then(() => api<TemplateDetail>('workflow', `/templates/${id}`)), staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false });
   const [epoch, setEpoch] = useState(0);
   if (q.isLoading) return <Loading />;
   if (!q.data) return <ErrorNote error={q.error} />;
@@ -46,28 +47,30 @@ function useDraft(t: TemplateDetail) {
   /** Lưu lần lượt, không chồng nhau, để số phiên bản luôn khớp. */
   const save = useCallback(() => {
     chain.current = chain.current.catch(() => {}).then(async () => {
-      const def = latest.current;
-      if (def === savedDef.current) return;
-      setStatus('saving');
-      try {
-        const r = await api<{ revision: number }>('workflow', `/templates/${t.id}/draft`, { method: 'PUT', body: { revision: revision.current, definition: def } });
-        revision.current = r.revision;
-        savedDef.current = def;
-        client.setQueryData<TemplateDetail>(['template', t.id], (old) => old && { ...old, draft: def, revision: r.revision, hasChanges: true });
-        setStatus(latest.current === def ? 'saved' : 'saving');
-      } catch (e) {
-        setStatus(e instanceof ApiError && e.code === 'STALE_DRAFT' ? 'stale' : 'failed');
-        throw e;
+      // Lặp tới khi bản trên máy chủ đúng là bản đang thấy, kể cả khi người dùng hoàn tác trong lúc đang lưu.
+      for (let def = latest.current; def !== savedDef.current; def = latest.current) {
+        setStatus('saving');
+        try {
+          const r = await api<{ revision: number }>('workflow', `/templates/${t.id}/draft`, { method: 'PUT', body: { revision: revision.current, definition: def } });
+          revision.current = r.revision;
+          savedDef.current = def;
+          client.setQueryData<TemplateDetail>(['template', t.id], (old) => old && { ...old, draft: def, revision: r.revision, hasChanges: true });
+          if (latest.current === def) setStatus('saved');
+        } catch (e) {
+          setStatus(e instanceof ApiError && e.code === 'STALE_DRAFT' ? 'stale' : 'failed');
+          throw e;
+        }
       }
     });
-    return chain.current;
+    return trackSave(t.id, chain.current);
   }, [client, t.id]);
 
+  const stale = status === 'stale';
   useEffect(() => {
-    if (h.now === savedDef.current || status === 'stale') return;
+    if (h.now === savedDef.current || stale) return;
     const timer = setTimeout(() => save().catch(() => {}), 900);
     return () => clearTimeout(timer);
-  }, [h.now, save, status]);
+  }, [h.now, save, stale]);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => latest.current !== savedDef.current && e.preventDefault();
     window.addEventListener('beforeunload', warn);

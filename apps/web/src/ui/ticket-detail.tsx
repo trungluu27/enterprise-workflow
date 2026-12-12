@@ -3,19 +3,20 @@ import { managerOf, type Data, type StepButton } from '@ew/engine';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, errorText, fieldErrors } from '@/lib/api';
 import { useSession } from '@/lib/session';
+import { savesSettled, trackSave } from '@/lib/pending';
 import { fullTime, shortTime, waited } from '@/lib/time';
 import type { FileInfo, HistoryItem, TicketDetail } from '@/lib/types';
-import { DataView, FileLink, FilePicker, FormFields, uploadFile } from './form';
+import { DataView, FileLink, FilePicker, FormFields, uploadFile, useUploading } from './form';
 import { Button, cx, Dialog, ErrorNote, LinkButton, Loading, PageHead, SelectInput, StatusTag, useToast } from './kit';
 import { Due, ReasonDialog, useActionKey } from './tickets';
 
 const FlowView = dynamic(() => import('./flow-view').then((m) => m.FlowView), { ssr: false, loading: () => <Loading /> });
 
 export function TicketPage({ id }: { id: string }) {
-  const q = useQuery({ queryKey: ['ticket', id], queryFn: () => api<TicketDetail>('workflow', `/tickets/${id}`), refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: ['ticket', id], queryFn: () => savesSettled(id).then(() => api<TicketDetail>('workflow', `/tickets/${id}`)), refetchInterval: 30_000, refetchOnMount: 'always' });
   useEffect(() => {
     if (q.data) document.title = q.data.code ? `${q.data.code} ${q.data.title}` : q.data.title;
   }, [q.data]);
@@ -24,6 +25,8 @@ export function TicketPage({ id }: { id: string }) {
     const gone = q.error instanceof ApiError && q.error.status === 404;
     return <ErrorNote error={gone ? 'Không tìm thấy phiếu, hoặc bạn không được xem phiếu này.' : q.error} action={!gone && <Button small onClick={() => q.refetch()}>Thử lại</Button>} />;
   }
+  // Form nháp chép dữ liệu một lần lúc mở, nên phải chờ bản vừa tải chứ không dùng bản còn trong bộ nhớ.
+  if (q.data.status === 'draft' && !q.isFetchedAfterMount) return q.error ? <ErrorNote error={q.error} /> : <Loading />;
   return q.data.status === 'draft' ? <DraftTicket key={id} t={q.data} /> : <SentTicket key={id} t={q.data} />;
 }
 
@@ -43,9 +46,12 @@ function DraftTicket({ t }: { t: TicketDetail }) {
   const { key } = useActionKey();
   const [data, setData] = useState<Data>(t.data);
   const [files, setFiles] = useState<FileInfo[]>(t.files);
-  const [uploading, setUploading] = useState(false);
+  const { uploading, onBusy } = useUploading();
   const [saved, setSaved] = useState(true);
   const done = useRef(false);
+  const latest = useRef(data);
+  latest.current = data;
+  const stored = useRef(data);
   const submit = useMutation({
     mutationFn: () => api('workflow', `/tickets/${t.id}/submit`, { method: 'POST', body: { data }, key: key.current }),
     onSuccess: () => {
@@ -54,24 +60,44 @@ function DraftTicket({ t }: { t: TicketDetail }) {
       client.invalidateQueries({ queryKey: ['home'] });
       client.invalidateQueries({ queryKey: ['ticket', t.id] });
     },
-    onError: (e) => focusField(fieldErrors(e)),
+    onError: (e) => {
+      if (e instanceof ApiError && (e.code === 'KEY_REUSED' || e.code === 'ALREADY_SENT')) {
+        done.current = true;
+        toast(errorText(e), 'bad');
+        client.invalidateQueries({ queryKey: ['home'] });
+        client.invalidateQueries({ queryKey: ['ticket', t.id] });
+      }
+      focusField(fieldErrors(e));
+    },
   });
-  // Tự lưu nháp. Giá trị đang gõ dở có thể chưa hợp lệ, khi đó bỏ qua và thử lại ở lần sửa sau.
-  const first = useRef(true);
+  // Tự lưu nháp sau khi ngừng gõ, và lưu nốt phần còn lại khi rời trang.
+  const save = useCallback(async () => {
+    const now = latest.current;
+    if (done.current || now === stored.current) return;
+    await trackSave(t.id, api('workflow', `/tickets/${t.id}/draft`, { method: 'PUT', body: { data: now } }));
+    stored.current = now;
+    if (latest.current === now) setSaved(true);
+  }, [t.id]);
   useEffect(() => {
-    if (first.current) return void (first.current = false);
+    if (data === stored.current) return;
     setSaved(false);
-    const timer = setTimeout(() => {
-      if (!done.current) api('workflow', `/tickets/${t.id}/draft`, { method: 'PUT', body: { data } }).then(() => setSaved(true)).catch(() => {});
-    }, 800);
+    const timer = setTimeout(() => save().catch(() => {}), 800);
     return () => clearTimeout(timer);
-  }, [data, t.id]);
+  }, [data, save]);
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => !done.current && latest.current !== stored.current && e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      save().catch(() => {});
+    };
+  }, [save]);
   const errors = fieldErrors(submit.error);
   return (
     <form className="mx-auto max-w-3xl" onSubmit={(e) => { e.preventDefault(); submit.mutate(); }} noValidate>
       <PageHead title={t.templateName} sub={saved ? 'Phiếu nháp, tự lưu khi bạn điền.' : 'Đang lưu nháp'} />
       <div className="sheet p-4 sm:p-6">
-        <FormFields def={t.definition} nodeId={startId(t)} data={data} onChange={setData} errors={errors} users={org.users} files={files} onFile={(f) => setFiles((l) => [...l, f])} onBusy={setUploading} />
+        <FormFields def={t.definition} nodeId={startId(t)} data={data} onChange={setData} errors={errors} users={org.users} files={files} onFile={(f) => setFiles((l) => [...l, f])} onBusy={onBusy} />
       </div>
       <ActionBar>
         {submit.error && <div className="w-full"><ErrorNote error={Object.keys(errors).length ? 'Còn thông tin cần sửa, xem các ô báo đỏ.' : submit.error} /></div>}
@@ -101,7 +127,7 @@ function SentTicket({ t }: { t: TicketDetail }) {
 
   const [patch, setPatch] = useState<Data>({});
   const [files, setFiles] = useState<FileInfo[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const { uploading, onBusy } = useUploading();
   const [ask, setAsk] = useState<StepButton | null>(null);
   const [manage, setManage] = useState<'cancel' | 'withdraw' | 'reassign' | null>(null);
   const allFiles = useMemo(() => [...t.files, ...files.filter((f) => !t.files.some((x) => x.id === f.id))], [t.files, files]);
@@ -116,7 +142,7 @@ function SentTicket({ t }: { t: TicketDetail }) {
     mutationFn: (p: { path: string; body?: object; done: string }) => api('workflow', `/tickets/${t.id}/${p.path}`, { method: 'POST', body: p.body ?? {}, key: key.current }),
     onSuccess: (_, p) => { setPatch({}); toast(p.done); refresh(); },
     onError: (e) => {
-      if (e instanceof ApiError && e.code === 'ALREADY_HANDLED') { toast(errorText(e), 'bad'); refresh(); }
+      if (e instanceof ApiError && ['ALREADY_HANDLED', 'KEY_REUSED'].includes(e.code)) { setPatch({}); toast(errorText(e), 'bad'); refresh(); }
       if (Object.keys(fieldErrors(e)).length) { setAsk(null); focusField(fieldErrors(e)); }
     },
   });
@@ -139,6 +165,7 @@ function SentTicket({ t }: { t: TicketDetail }) {
         {t.can.manage && <Button small tone="danger" onClick={() => setManage('cancel')}>Hủy phiếu</Button>}
       </PageHead>
 
+      {task && <ReturnNote t={t} />}
       <SignStrip t={t} />
 
       <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
@@ -146,8 +173,7 @@ function SentTicket({ t }: { t: TicketDetail }) {
           {task && fillable.length > 0 && (
             <section className="sheet border-pen p-4 sm:p-5" aria-label="Phần bạn cần điền">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2>{supplement ? 'Bổ sung thông tin' : `Bạn điền: ${task.name}`}</h2><Due at={task.dueAt} overdue={task.overdue} /></div>
-              {supplement && <ReturnNote t={t} />}
-              <FormFields def={t.definition} nodeId={fillAt} data={{ ...t.data, ...patch }} errors={errors} users={org.users} files={allFiles} onFile={(f) => setFiles((l) => [...l, f])} onBusy={setUploading}
+              <FormFields def={t.definition} nodeId={fillAt} data={{ ...t.data, ...patch }} errors={errors} users={org.users} files={allFiles} onFile={(f) => setFiles((l) => [...l, f])} onBusy={onBusy}
                 onChange={(next) => setPatch(Object.fromEntries(fillable.filter((f) => f.id in patch || next[f.id] !== t.data[f.id]).map((f) => [f.id, next[f.id] ?? null])))} />
             </section>
           )}
@@ -195,8 +221,9 @@ function SentTicket({ t }: { t: TicketDetail }) {
 
 const ReturnNote = ({ t }: { t: TicketDetail }) => {
   const { name } = useSession();
-  const last = t.history.findLast((h) => h.type === 'returned');
-  return last ? <p className="mb-4 rounded-md bg-wait-soft px-3 py-2"><span className="font-medium">{name(last.userId)}:</span> {last.reason}</p> : null;
+  // Chỉ hiện khi lần xử lý gần nhất là trả lại, tức là việc đang mở chính là để sửa theo lý do này.
+  const last = t.history.findLast((h) => ['acted', 'resubmitted', 'returned'].includes(h.type));
+  return last?.type === 'returned' ? <p className="mb-4 rounded-md bg-wait-soft px-3 py-2"><span className="font-medium">{name(last.userId)} trả lại ở bước {last.nodeName}:</span> {last.reason}</p> : null;
 };
 
 /** Dải ô ký: mỗi ô là một lần xử lý theo đúng thứ tự, ô cuối cho biết đang tới lượt ai. */
@@ -254,7 +281,7 @@ function Comments({ t }: { t: TicketDetail }) {
   const [text, setText] = useState('');
   const [mentions, setMentions] = useState<string[]>([]);
   const [files, setFiles] = useState<FileInfo[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const { uploading, onBusy } = useUploading();
   const box = useRef<HTMLTextAreaElement>(null);
   const query = /(?:^|\s)@([^\s@]*(?: [^\s@]*){0,3})$/.exec(text)?.[1];
   const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
@@ -262,6 +289,8 @@ function Comments({ t }: { t: TicketDetail }) {
   const send = useMutation({
     mutationFn: () => api('workflow', `/tickets/${t.id}/comments`, { method: 'POST', key: key.current, body: { body: text, fileIds: files.map((f) => f.id), mentions: mentions.filter((id) => text.includes(`@${org.users.find((u) => u.id === id)?.name}`)) } }),
     onSuccess: () => { renew(); setText(''); setMentions([]); setFiles([]); client.invalidateQueries({ queryKey: ['ticket', t.id] }); },
+    // Bình luận trước đã tới máy chủ dù mất phản hồi: tải lại để thấy, giữ nguyên chữ đang gõ.
+    onError: (e) => { if (e instanceof ApiError && e.code === 'KEY_REUSED') { renew(); client.invalidateQueries({ queryKey: ['ticket', t.id] }); } },
   });
   return (
     <section className="sheet no-print p-4 sm:p-5" aria-label="Bình luận">
@@ -283,7 +312,7 @@ function Comments({ t }: { t: TicketDetail }) {
           </ul>
         )}
         {mentions.length > 0 && <p className="text-sm text-muted">Người được nhắc sẽ xem được phiếu này.</p>}
-        <FilePicker files={files} onAdd={(f) => setFiles((l) => [...l, f])} onRemove={(id) => setFiles((l) => l.filter((f) => f.id !== id))} upload={uploadFile} onBusy={setUploading} aria-label="Đính kèm vào bình luận" />
+        <FilePicker files={files} onAdd={(f) => setFiles((l) => [...l, f])} onRemove={(id) => setFiles((l) => l.filter((f) => f.id !== id))} upload={uploadFile} onBusy={onBusy} aria-label="Đính kèm vào bình luận" />
         <ErrorNote error={send.error} />
         <div className="text-right"><Button type="submit" small tone="primary" busy={send.isPending} disabled={!text.trim() || uploading}>Gửi bình luận</Button></div>
       </form>

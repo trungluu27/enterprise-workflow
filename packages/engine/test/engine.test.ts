@@ -95,6 +95,25 @@ describe('trả lại và gửi lại', () => {
   });
 });
 
+describe('trường quan trọng để trống lúc duyệt', () => {
+  it('điền số tài khoản sau khi quản lý đã duyệt thì quản lý duyệt lại', () => {
+    const r = new Run(payment(), paymentData(1)).press('quanly', 'Đồng ý').press('ketoan', 'Trả lại', { reason: 'Thiếu số tài khoản' });
+    r.resubmit({ so_tai_khoan: '0123 ACB' });
+    expect(r.at).toBe('Quản lý duyệt');
+    expect(r.last.history.find((h) => h.type === 'step_redo')?.details).toEqual({ fields: ['Số tài khoản và ngân hàng'] });
+  });
+  it('trường của bước sau được điền lần đầu không làm mất kết quả bước trước', () => {
+    const def = payment();
+    def.fields.push({ id: 'ma_chi', label: 'Mã chi', type: 'text', required: true, important: true, fillAt: [step(def, 'Kế toán kiểm tra').id] });
+    const back = { id: 'hoi', label: 'Hỏi người tạo', kind: 'return' as const };
+    step(def, 'Giám đốc duyệt').buttons.push(back);
+    def.edges.push({ id: 'e_h', from: step(def, 'Giám đốc duyệt').id, handle: 'hoi', to: 'start' });
+    const r = new Run(def, paymentData(30_000_000)).press('quanly', 'Đồng ý').press('ketoan', 'Đồng ý', { data: { ma_chi: 'C1' } });
+    r.press('giamdoc', 'Hỏi người tạo', { reason: 'x' }).resubmit();
+    expect(r.at).toBe('Giám đốc duyệt');
+  });
+});
+
 describe('vòng lặp tự vẽ', () => {
   it('đi tiếp ngược về bước đã qua thì bước đó làm thật lại', () => {
     const def = payment();
@@ -179,6 +198,13 @@ describe('thu hồi, hủy, đổi người', () => {
   it('thu hồi được khi chưa ai làm, không được khi đã có bước xong', () => {
     expect(new Run(payment(), paymentData(1)).do({ type: 'withdraw', userId: 'nhanvien' }).state.status).toBe('cancelled');
     const r = new Run(payment(), paymentData(1)).press('quanly', 'Đồng ý');
+    expect(code(() => r.do({ type: 'withdraw', userId: 'nhanvien' }))).toBe('NOT_ALLOWED');
+  });
+  it('đã có bước từng xong thì không thu hồi được, kể cả khi bị trả lại', () => {
+    const def = payment();
+    step(def, 'Kế toán kiểm tra').buttons.push({ id: 'lui', label: 'Lùi', kind: 'return' });
+    def.edges.push({ id: 'e_l', from: step(def, 'Kế toán kiểm tra').id, handle: 'lui', to: step(def, 'Quản lý duyệt').id });
+    const r = new Run(def, paymentData(1)).press('quanly', 'Đồng ý').press('ketoan', 'Lùi', { reason: 'x' });
     expect(code(() => r.do({ type: 'withdraw', userId: 'nhanvien' }))).toBe('NOT_ALLOWED');
   });
   it('chỉ người tạo thu hồi được', () => {
